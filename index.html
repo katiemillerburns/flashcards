@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Flashcards</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Flashcards">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<style>:root{--bg:#f6f5f1;--fg:#1c1c1e;--box:#fff;--line:#d8d6cf;--mut:#6b6b70;--acc:#2f4b7c}
+@media(prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f1f1f3;--box:#1e1e21;--line:#36363b;--mut:#a0a0a8;--acc:#8fb0ea}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.45 -apple-system,system-ui,sans-serif}
+#app{max-width:600px;margin:auto;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+header{display:flex;align-items:center;gap:8px}h1{font-size:22px}h2{font-size:18px;margin:4px 0 8px;display:flex;justify-content:space-between;align-items:center}
+small,.muted{color:var(--mut);font-size:14px;font-weight:400}
+button,.file,input,textarea{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:12px}
+button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manipulation}
+.primary{background:var(--acc);border-color:var(--acc);color:var(--bg)}.danger{color:#d0453a}
+.link{background:none;border:0;padding:8px;color:var(--acc)}.link.danger{color:#d0453a}
+.wide,.item,textarea,#search{width:100%;margin:8px 0}.item{display:flex;justify-content:space-between;text-align:left}
+.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+.box{background:var(--box);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}.banner{border:2px solid var(--acc)}
+.file input{display:none}
+.tools{position:sticky;top:env(safe-area-inset-top);display:flex;gap:6px;background:var(--bg);padding:8px 0;z-index:2}.tools button{flex:1;border-width:3px;opacity:.55}.tools .on{opacity:1;box-shadow:0 0 0 3px var(--fg)}
+.t1{background:#1f6fd0;color:#fff;border-color:#1f6fd0}.t2{background:#c8620a;color:#fff;border-color:#c8620a}.t3{background:#23803f;color:#fff;border-color:#23803f}
+.sent{border-top:1px solid var(--line);padding:4px 0}.sent p{line-height:2.2;margin:6px 0}
+.w{padding:5px 2px;border-radius:5px;cursor:pointer}.w.who{box-shadow:inset 0 -5px #23803f}
+.w.s0.who{background:#23803f;color:#fff}.w.s1{background:#1f6fd0;color:#fff}.w.s2{background:#c8620a;color:#fff}
+.chip{padding:2px 8px;border-radius:8px}
+#card{height:56vh;height:56dvh;overflow:auto;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:20px;user-select:none;-webkit-user-select:none}
+.blank{color:var(--acc);font-weight:600}b{font-weight:800}
+.bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
+.set{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.set input{width:90px}
+table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid var(--line)}.num{text-align:right;width:56px}
+.bar{width:45%}.bar i{display:block;height:10px;border-radius:5px;background:var(--acc)}</style></head><body><main id="app"></main>
+<script>const DEF={newPerDay:10,maxReviews:100,good1:1,easy1:4,goodMult:2.5,easyMult:3.5,maxIvl:180};
+const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const today=()=>ymd(new Date());
+const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
+const fresh=()=>({v:1,subjects:[],srs:{},log:[],settings:{A:{...DEF},B:{...DEF}},lastBackup:0,changedAt:0,bannerDay:''});
+
+function tokenize(text){return text.trim().split(/\s+/).filter(Boolean).map(w=>{
+  const m=w.match(/^([^\p{L}\p{N}$]*)(.*?)([^\p{L}\p{N}%]*)$/u);
+  return m&&m[2]?{p:m[1],c:m[2],q:m[3],side:0,who:false}:{p:w,c:'',q:'',side:0,who:false}})}
+const sentence=text=>({id:uid(),t:tokenize(text)});
+// keep highlights on words that survive an edit
+function retext(s,text){const a=s.t,b=tokenize(text),n=a.length,m=b.length;
+  const L=Array.from({length:n+1},()=>Array(m+1).fill(0));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=a[i].c===b[j].c?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  for(let i=0,j=0;i<n&&j<m;){if(a[i].c===b[j].c){b[j].side=a[i].side;b[j].who=a[i].who;i++;j++}else if(L[i+1][j]>=L[i][j+1])i++;else j++}
+  s.t=b}
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// hide(token) says which words are the answer; neighbours merge into one blank unless punctuation separates them
+function render(t,hide,revealed){const out=[];for(let i=0;i<t.length;i++){const k=t[i];
+  if(!k.c||!hide(k)){out.push(esc(k.p+k.c+k.q));continue}
+  let j=i;while(j+1<t.length&&!t[j].q&&!t[j+1].p&&t[j+1].c&&hide(t[j+1]))j++;
+  const words=t.slice(i,j+1).map((x,n)=>(n?x.p:'')+x.c+(n<j-i?x.q:'')).join(' ');
+  out.push(esc(k.p)+(revealed?'<b>'+esc(words)+'</b>':'<span class="blank">“...”</span>')+esc(t[j].q));i=j}
+  return out.join(' ')}
+
+const hasSide=(card,n)=>card.sents.some(s=>s.t.some(k=>k.side===n&&k.c));
+function items(state,deck,sid){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid)continue;
+  for(const card of sub.cards){if(deck==='A'){if(hasSide(card,1)||hasSide(card,2))out.push({key:'A:'+card.id,deck,sub,card})}
+    else for(const s of card.sents)if(s.t.some(k=>k.who&&k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
+  return out}
+function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
+function queue(state,deck,sid){const d=today(),set=state.settings[deck];
+  const log=state.log.filter(l=>l.day===d&&l.key[0]===deck);
+  const newDone=new Set(log.filter(l=>l.isNew).map(l=>l.key));
+  const revDone=new Set(log.filter(l=>!newDone.has(l.key)).map(l=>l.key));
+  const all=items(state,deck,sid),seen=all.filter(i=>state.srs[i.key]);
+  // cards marked wrong today always come back, even past the daily limit
+  const again=seen.filter(i=>state.srs[i.key].ivl===0&&(newDone.has(i.key)||revDone.has(i.key)));
+  const due=seen.filter(i=>!again.includes(i)&&state.srs[i.key].due<=d).sort((a,b)=>state.srs[a.key].due.localeCompare(state.srs[b.key].due))
+    .slice(0,Math.max(0,set.maxReviews-revDone.size));
+  const nw=all.filter(i=>!state.srs[i.key]).slice(0,Math.max(0,set.newPerDay-newDone.size));
+  return [...due,...again,...nw]}
+function rate(state,it,r){const set=state.settings[it.deck],old=state.srs[it.key],d=today();
+  const side=it.deck==='A'?sideFor(state,it):0,prev=old?old.ivl:0;let ivl=0;
+  if(r==='good')ivl=prev?Math.max(prev+1,Math.round(prev*set.goodMult)):set.good1;
+  if(r==='easy')ivl=prev?Math.max(prev+1,Math.round(prev*set.easyMult)):set.easy1;
+  ivl=Math.min(ivl,set.maxIvl);
+  state.srs[it.key]={ivl,due:addDays(d,ivl),side:it.deck==='A'?(r==='wrong'?side:3-side):0};
+  state.log.push({day:d,key:it.key,r,isNew:!old})}
+function parseImport(text){const subs=[];let sub=null,card=null;
+  for(let line of text.replace(/^\uFEFF/,'').split(/\r\n|\r|\n/)){line=line.trim();
+    if(!line){card=null;continue}
+    if(line.startsWith('#')||!sub){sub={name:line.replace(/^#+\s*/,'')||'Untitled',cards:[]};subs.push(sub);card=null;continue}
+    if(!card){card=[];sub.cards.push(card)}
+    card.push(line.replace(/^([-•*]|\d{1,2}[.)])\s+/,''))}
+  return subs.filter(s=>s.cards.length)}
+let S=fresh(),db,view={name:'home'},tool=1,ses=null,statDeck='all',search='';
+const $=q=>document.querySelector(q),app=$('#app');
+function openDB(){return new Promise((ok,no)=>{const r=indexedDB.open('flashcards',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+const load=()=>new Promise((ok,no)=>{const r=db.transaction('kv').objectStore('kv').get('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+function save(changed=true){if(changed)S.changedAt=Date.now();const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(S,'state');
+  tx.onerror=tx.onabort=()=>alert('Could not save. Export a backup now and free up space.')}
+const go=(name,extra={})=>{view={name,...extra};draw();scrollTo(0,0)};
+const btn=(a,label,cls='',arg='')=>`<button data-a="${a}" data-arg="${arg}" class="${cls}">${label}</button>`;
+const subject=()=>S.subjects.find(s=>s.id===view.sid);
+const head=(title,back='home')=>`<header>${btn('nav','‹ Back','link',back)}<h1>${title}</h1></header>`;
+
+const V={
+home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==today();
+  return `<header><h1>Flashcards</h1></header>
+  ${need?`<div class="box banner"><b>Back up your cards</b><div class="row">${btn('export','Back up now','primary')}${btn('later','Not today')}</div></div>`:''}
+  ${['A','B'].map(d=>{const n=queue(S,d).length;return `<div class="box"><h2>Deck ${d} <small>${d==='A'?'Cloze, sides 1 & 2':'Who / What'}</small></h2><p>${n} to study today</p><div class="row">${btn('study','Study','primary',d)}${btn('practice','Practice all','',d)}</div></div>`}).join('')}
+  <div class="row">${btn('nav','Subjects','','subjects')}${btn('nav','Import','','import')}</div>
+  <div class="row">${btn('nav','Stats','','stats')}${btn('nav','Settings','','settings')}</div>
+  <p class="muted">Last backup: ${S.lastBackup?new Date(S.lastBackup).toLocaleString():'never'}</p>`},
+subjects(){return head('Subjects')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
+  <div id="list">${V.list()}</div>${btn('newsub','+ New subject','primary wide')}`},
+list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>!q||(s.name+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q));
+  return found.map(s=>btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)).join('')||'<p class="muted">Nothing here yet.</p>'},
+subject(){const s=subject();return head(esc(s.name),'subjects')+`
+  <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
+  <div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Who/What']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>
+  <p class="muted">Pick a color, then tap words. Tap again to remove.</p>
+  ${s.cards.map((c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
+   ${c.sents.map(x=>`<div class="sent"><p>${x.t.map((k,j)=>`<span class="w s${k.side}${k.who?' who':''}" data-a="mark" data-arg="${x.id}:${j}">${esc(k.p+k.c+k.q)}</span>`).join(' ')}</p>${btn('edit','Edit','link',x.id)}${btn('delsent','Remove','link danger',x.id)}</div>`).join('')}
+   ${btn('addsent','+ Sentence','link',c.id)}</div>`).join('')}
+  ${btn('addcard','+ Card','wide')}<div class="row">${btn('rename','Rename')}${btn('delsub','Delete subject','danger')}</div>`},
+import(){return head('Import')+`<p>First line is the subject. One sentence per line. Leave a blank line between cards. Start a line with # to begin another subject.</p>
+  <label class="file">Choose a .txt file<input type="file" id="file" accept=".txt,text/plain"></label>
+  <textarea id="paste" rows="10" placeholder="American Revolution&#10;Sentence one.&#10;Sentence two.&#10;Sentence three.&#10;&#10;Sentence four."></textarea>
+  ${btn('paste','Import pasted text','primary wide')}
+  <h2>Backup</h2><div class="row">${btn('export','Export backup')}<label class="file">Restore backup<input type="file" id="restore" accept=".txt,.json,text/plain,application/json"></label></div>`},
+stats(){const d=today(),week=addDays(d,-6),decks=statDeck==='all'?['A','B']:[statDeck];
+  const log=S.log.filter(l=>decks.includes(l.key[0]));
+  const its=decks.flatMap(x=>items(S,x)),seen=its.filter(i=>S.srs[i.key]);
+  const pct=log.length?Math.round(100*log.filter(l=>l.r!=='wrong').length/log.length)+'%':'—';
+  const due=[['Overdue',seen.filter(i=>S.srs[i.key].due<d).length],['Today',seen.filter(i=>S.srs[i.key].due===d).length]];
+  for(let n=1;n<=7;n++){const x=addDays(d,n);due.push([new Date(x+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}),seen.filter(i=>S.srs[i.key].due===x).length])}
+  due.push(['Later',seen.filter(i=>S.srs[i.key].due>addDays(d,7)).length],['Not started',its.length-seen.length]);
+  const max=Math.max(1,...due.map(x=>x[1]));
+  const row=(a,b)=>`<tr><td>${a}</td><td class="num">${b}</td></tr>`;
+  return head('Stats')+`<div class="row">${[['all','Both'],['A','Deck A'],['B','Deck B']].map(([v,l])=>btn('statdeck',l,statDeck===v?'primary':'',v)).join('')}</div>
+  <table>${row('Reviews today',log.filter(l=>l.day===d).length)}${row('Reviews, last 7 days',log.filter(l=>l.day>=week).length)}${row('Reviews, all time',log.length)}
+  ${row('New cards today',log.filter(l=>l.isNew&&l.day===d).length)}${row('New cards, last 7 days',log.filter(l=>l.isNew&&l.day>=week).length)}${row('New cards, all time',log.filter(l=>l.isNew).length)}${row('Correct',pct)}</table>
+  <h2>Cards by due date</h2><table>${due.map(([a,n])=>`<tr><td>${a}</td><td class="bar"><i style="width:${100*n/max}%"></i></td><td class="num">${n}</td></tr>`).join('')}</table>`},
+settings(){const F=[['newPerDay','New cards per day',0,1],['maxReviews','Maximum reviews per day',0,1],['good1','First Good interval (days)',1,1],['easy1','First Easy interval (days)',1,1],['goodMult','Good multiplier',1,0.1],['easyMult','Easy multiplier',1,0.1],['maxIvl','Longest interval (days)',1,1]];
+  return head('Settings')+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>${F.map(([k,l,min,step])=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`).join('')}${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
+study(){const it=ses.q[0];
+  if(!it)return head('Done')+`<p>${ses.count?'Session finished.':'Nothing to study right now.'}</p><div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Home','primary','home')}</div>`;
+  const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
+  const lines=it.deck==='A'?it.card.sents:[it.s];
+  const hide=side?k=>k.side===side:k=>k.who;
+  return `<header>${btn('nav','‹ Quit','link','home')}<h1>${esc(it.sub.name)}</h1></header>
+  <p class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</p>
+  <div id="card">${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
+  ${ses.flipped?`<div class="row rate">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}</div>`:btn('flip','Tap card to flip','wide')}
+  ${ses.hist.length?btn('prev','→ Previous card','link'):''}`}
+};
+function draw(){app.innerHTML=V[view.name]();if(view.name==='study')fit()}
+function fit(){const c=$('#card');if(!c)return;let f=22;c.style.fontSize=f+'px';
+  while(c.scrollHeight>c.clientHeight&&f>14)c.style.fontSize=--f+'px';
+  // very long cards scroll instead; the buttons still rate them
+  c.style.touchAction=c.scrollHeight>c.clientHeight?'pan-y':'none'}
+
+function start(deck,practice){const sid=view.name==='subject'?view.sid:null,sides={};
+  ses={q:practice?items(S,deck,sid):queue(S,deck,sid),hist:[],flipped:false,practice,count:0,
+    side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};go('study')}
+function answer(r){const it=ses.q[0];if(!it||!ses.flipped)return;
+  ses.hist.push({q:[...ses.q],key:it.key,srs:S.srs[it.key]?{...S.srs[it.key]}:null,n:S.log.length,practice:ses.practice});
+  if(!ses.practice)rate(S,it,r);
+  ses.q.shift();if(r==='wrong')ses.q.push(it);ses.count++;ses.flipped=false;if(!ses.practice)save();draw()}
+function previous(){const h=ses.hist.pop();if(!h)return;ses.q=h.q;ses.flipped=false;
+  if(!h.practice){if(h.srs)S.srs[h.key]=h.srs;else delete S.srs[h.key];S.log.length=h.n;save()}draw()}
+
+async function exportBackup(){const stamp=Date.now(),name=`flashcards-backup-${today()}.txt`;
+  const file=new File([JSON.stringify({...S,lastBackup:stamp,bannerDay:today()})],name,{type:'text/plain'});
+  try{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click()}
+    S.lastBackup=stamp;S.bannerDay=today();save(false);if(view.name!=='study')draw()}
+  catch(e){if(e.name!=='AbortError')alert('Export failed: '+e.message)}}
+function doImport(text){const subs=parseImport(text);if(!subs.length)return alert('No cards found. Put the subject on the first line and sentences below it.');
+  let added=0,last;const plain=c=>c.map(x=>tokenize(x).map(k=>k.p+k.c+k.q).join(' ')).join('|');
+  for(const p of subs){let s=S.subjects.find(x=>x.name.toLowerCase()===p.name.toLowerCase());
+    if(!s)S.subjects.push(s={id:uid(),name:p.name,cards:[]});
+    const have=new Set(s.cards.map(c=>plain(c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' ')))));
+    for(const c of p.cards)if(!have.has(plain(c))){s.cards.push({id:uid(),sents:c.map(sentence)});added++}
+    last=s}
+  save();alert(`Added ${added} card(s). Now highlight your words.`);go('subject',{sid:last.id})}
+function restore(text){let d;try{d=JSON.parse(text);if(d.v!==1||!Array.isArray(d.subjects)||!Array.isArray(d.log)||!d.srs||!d.settings?.A||!d.settings?.B)throw 0}catch{return alert('That is not a flashcard backup file.')}
+  if(!confirm('Replace everything on this phone with this backup?'))return;S=d;save(false);go('home')}
+
+const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=>x.id===id);if(i>=0)return{c,i,s:c.sents[i]}}};
+const A={
+  nav:a=>go(a),open:id=>go('subject',{sid:id}),study:d=>start(d,false),practice:d=>start(d,true),
+  export:exportBackup,later:()=>{S.bannerDay=today();save(false);draw()},
+  tool:n=>{tool=+n;const y=scrollY;draw();scrollTo(0,y)},
+  mark:a=>{const[id,j]=a.split(':'),k=findSent(id).s.t[j];if(!k.c)return;
+    if(tool===3)k.who=!k.who;else k.side=k.side===tool?0:tool;save();const y=scrollY;draw();scrollTo(0,y)},
+  edit:id=>{const s=findSent(id).s,v=prompt('Edit sentence',s.t.map(k=>k.p+k.c+k.q).join(' '));if(v?.trim()){retext(s,v);save();draw()}},
+  delsent:id=>{const{c,i}=findSent(id);if(!confirm('Remove this sentence?'))return;c.sents.splice(i,1);delete S.srs['B:'+id];if(!c.sents.length)subject().cards.splice(subject().cards.indexOf(c),1);save();draw()},
+  addsent:id=>{const v=prompt('New sentence');if(v?.trim()){subject().cards.find(c=>c.id===id).sents.push(sentence(v));save();draw()}},
+  addcard:()=>{const v=prompt('First sentence of the new card');if(v?.trim()){subject().cards.push({id:uid(),sents:[sentence(v)]});save();draw()}},
+  delcard:id=>{const s=subject(),c=s.cards.find(c=>c.id===id);if(!confirm('Delete this card?'))return;delete S.srs['A:'+id];c.sents.forEach(x=>delete S.srs['B:'+x.id]);s.cards.splice(s.cards.indexOf(c),1);save();draw()},
+  newsub:()=>{const n=prompt('Subject name');if(n?.trim()){const s={id:uid(),name:n.trim(),cards:[]};S.subjects.push(s);save();go('subject',{sid:s.id})}},
+  rename:()=>{const n=prompt('Subject name',subject().name);if(n?.trim()){subject().name=n.trim();save();draw()}},
+  delsub:()=>{const s=subject();if(!confirm(`Delete "${s.name}" and all its cards?`))return;s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();go('subjects')},
+  paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
+  reset:d=>{S.settings[d]={...DEF};save();draw()},
+  flip:()=>{ses.flipped=!ses.flipped;draw()},rate:answer,prev:previous
+};
+app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
+app.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;$('#list').innerHTML=V.list()}});
+app.addEventListener('change',async e=>{const t=e.target;
+  if(t.id==='file'&&t.files[0])doImport(await t.files[0].text());
+  if(t.id==='restore'&&t.files[0])restore(await t.files[0].text());
+  if(t.dataset.k){let v=parseFloat(t.value);const min=+t.min;if(!(v>=min))v=DEF[t.dataset.k];if(t.step==='1')v=Math.round(v);t.value=v;S.settings[t.dataset.d][t.dataset.k]=v;save()}});
+let down=null;
+app.addEventListener('pointerdown',e=>{down=e.target.closest('#card')?{x:e.clientX,y:e.clientY}:null});
+app.addEventListener('pointercancel',()=>down=null);
+app.addEventListener('pointerup',e=>{if(!down)return;const x=e.clientX-down.x,y=e.clientY-down.y;down=null;
+  if(Math.hypot(x,y)<12)return A.flip();
+  if(Math.max(Math.abs(x),Math.abs(y))<60)return;
+  if(Math.abs(x)>Math.abs(y))x<0?answer('good'):previous();else answer(y<0?'easy':'wrong')});
+(async()=>{try{db=await openDB();const d=await load();if(d)S=d}catch(e){app.innerHTML='<p>Storage is unavailable. Turn off Private Browsing and reopen.</p>';return}
+  navigator.storage?.persist?.();draw();
+  // a new day can arrive while the app sits in the background
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view.name==='home')draw()})})();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>

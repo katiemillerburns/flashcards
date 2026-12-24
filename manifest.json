@@ -1,0 +1,1 @@
+{"name": "Flashcards", "short_name": "Flashcards", "start_url": "./", "display": "standalone", "background_color": "#2f4b7c", "theme_color": "#2f4b7c", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}]}
