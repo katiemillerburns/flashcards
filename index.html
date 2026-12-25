@@ -57,7 +57,7 @@ function render(t,hide,revealed){const out=[];for(let i=0;i<t.length;i++){const 
   if(!k.c||!hide(k)){out.push(esc(k.p+k.c+k.q));continue}
   let j=i;while(j+1<t.length&&!t[j].q&&!t[j+1].p&&t[j+1].c&&hide(t[j+1]))j++;
   const words=t.slice(i,j+1).map((x,n)=>(n?x.p:'')+x.c+(n<j-i?x.q:'')).join(' ');
-  out.push(esc(k.p)+(revealed?'<b>'+esc(words)+'</b>':'<span class="blank">“...”</span>')+esc(t[j].q));i=j}
+  out.push(esc(k.p)+(revealed?'<b>'+esc(words)+'</b>':'<span class="blank">...</span>')+esc(t[j].q));i=j}
   return out.join(' ')}
 
 // words of a sentence that name the subject, so Deck B doesn't give the answer away
