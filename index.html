@@ -29,7 +29,7 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .answer{font-size:1.2em;margin-top:0}
 .chip{padding:2px 8px;border-radius:8px}
 .cardbox{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--box);border:1px solid var(--line);border-radius:20px}
-.stats{display:flex;justify-content:space-between;gap:6px;padding:6px 14px 10px;font-size:14px;color:var(--mut);white-space:nowrap}
+.stats{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 14px 10px;font-size:14px;color:var(--mut);white-space:nowrap}
 #card{flex:1;min-height:0;overflow:auto;padding:16px 16px 0;user-select:none;-webkit-user-select:none}
 .blank{color:var(--acc);font-weight:600}b{font-weight:800}#card b,.hl{color:var(--blue)}
 .study{position:fixed;inset:0;display:flex;flex-direction:column}
@@ -47,6 +47,8 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .axis{display:flex;justify-content:space-between;font-size:13px;color:var(--mut)}
 .overlay{position:fixed;inset:0;background:#0008;display:flex;align-items:center;justify-content:center;padding:32px;z-index:5}
 .dialog{background:var(--box);border-radius:16px;padding:16px;width:100%;max-width:320px;text-align:center}
+.flag{background:none;border:0;padding:0 8px;font-size:22px;line-height:1;color:var(--mut)}.flag.on{color:#e8251a}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:8px 0}.chip-btn{padding:6px 12px;border-radius:20px;font-size:15px}
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
@@ -60,7 +62,7 @@ const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>ymd(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
-const fresh=()=>({v:1,subjects:[],srs:{},log:[],settings:{A:{...DEF},B:{...DEF}},lastBackup:0,changedAt:0,bannerDay:''});
+const fresh=()=>({v:1,subjects:[],srs:{},log:[],settings:{A:{...DEF},B:{...DEF}},flags:{},lastBackup:0,changedAt:0,bannerDay:''});
 
 function tokenize(text){return text.trim().split(/\s+/).filter(Boolean).map(w=>{
   const m=w.match(/^([^\p{L}\p{N}$]*)(.*?)([^\p{L}\p{N}%]*)$/u);
@@ -97,7 +99,17 @@ function splitSentences(text){const out=[];
   return out.map(x=>x.replace(/^([-•*]|\d{1,2}[.)])\s+/,'').trim()).filter(Boolean)}
 const hasSide=(card,n)=>card.sents.some(s=>s.t.some(k=>k.side===n&&k.c));
 const deckOf=sub=>sub.deck||'History';
-function items(state,deck,sid,name){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid||name&&deckOf(sub)!==name)continue;
+// filter: {flagged, tags}; a subject matches if it has any of the chosen tags
+function items(state,deck,sid,name,filter){const list=all(state,deck,sid,name);if(!filter)return list;
+  return list.filter(i=>(!filter.flagged||state.flags?.[i.key])&&(!filter.tags.length||filter.tags.some(t=>i.sub.tags?.includes(t))))}
+const addTags=(sub,text)=>{for(const t of text.split(',').map(x=>x.trim()).filter(Boolean)){sub.tags||=[];
+  if(!sub.tags.some(x=>x.toLowerCase()===t.toLowerCase()))sub.tags.push(t)}};
+// put every card in one deck back to pending and forget its history
+function clearStats(state,deck,name){const keys=new Set();
+  for(const sub of state.subjects)if(deckOf(sub)===name)for(const c of sub.cards)(deck==='A'?[c]:c.sents).forEach(x=>keys.add(deck+':'+x.id));
+  keys.forEach(k=>delete state.srs[k]);state.log=state.log.filter(l=>!keys.has(l.key));
+  for(const k in state.time||{})if(k.endsWith('|'+name+'|'+deck))delete state.time[k]}
+function all(state,deck,sid,name){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid||name&&deckOf(sub)!==name)continue;
   for(const card of sub.cards){if(deck==='A'){if(hasSide(card,1)||hasSide(card,2))out.push({key:'A:'+card.id,deck,sub,card})}
     else for(const s of card.sents)if(s.t.some(k=>k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
   return out}
@@ -112,7 +124,7 @@ function migrate(state){const now=Date.now();
 function mix(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 // everything ready to study: missed cards, then due cards, then the pool of new cards
 // mode 'due' or 'new'; with no mode, both
-function queue(state,deck,sid,now=Date.now(),mode,name){const set=state.settings[deck],all=items(state,deck,sid,name),x=i=>state.srs[i.key];
+function queue(state,deck,sid,now=Date.now(),mode,name,filter){const set=state.settings[deck],all=items(state,deck,sid,name,filter),x=i=>state.srs[i.key];
   const hold=set.postpone&&today()<set.postpone;
   let due=hold?[]:all.filter(i=>x(i)?.state==='active'&&x(i).due<=now);
   if(set.priority==='random')mix(due);else due.sort(set.priority==='low'?(a,b)=>x(a).ivl-x(b).ivl:(a,b)=>x(a).due-x(b).due);
@@ -141,8 +153,8 @@ function rate(state,it,r,now=Date.now()){const set=state.settings[it.deck],old=s
   state.srs[it.key]=x;state.log.push({day:today(),key:it.key,r,isNew:!old})}
 // share of the target interval reached, averaged over a deck
 // score counts each active card by how close its interval is to the target
-function summary(state,deck,name,now=Date.now()){const all=items(state,deck,null,name),set=state.settings[deck],t=set.target*24;
-  const active=all.map(i=>state.srs[i.key]).filter(x=>x?.state==='active'),due=queue(state,deck,null,now,'due',name).length;
+function summary(state,deck,name,filter,now=Date.now()){const all=items(state,deck,null,name,filter),set=state.settings[deck],t=set.target*24;
+  const active=all.map(i=>state.srs[i.key]).filter(x=>x?.state==='active'),due=queue(state,deck,null,now,'due',name,filter).length;
   const score=active.reduce((n,x)=>n+Math.min(1,x.ivl/t),0);
   return{total:all.length,pending:all.length-active.length,due,notDue:active.length-due,score:Math.floor(score),
     progress:all.length?Math.round(100*score/all.length):0,ivls:active.map(x=>x.ivl/24)}}
@@ -153,7 +165,7 @@ function parseImport(text){const subs=[];let sub=null,card=null;
     if(!card){card=[];sub.cards.push(card)}
     card.push(line.replace(/^([-•*]|\d{1,2}[.)])\s+/,''))}
   return subs.filter(s=>s.cards.length)}
-let S=fresh(),db,view={name:'home'},tool=1,ses=null,statDeck='all',search='',cur={deck:'History',type:'A'};
+let S=fresh(),db,view={name:'home'},tool=1,ses=null,statDeck='all',search='',cur={deck:'History',type:'A'},filt={flagged:false,tags:[]};
 const $=q=>document.querySelector(q),app=$('#app');
 function openDB(){return new Promise((ok,no)=>{const r=indexedDB.open('flashcards',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 const load=()=>new Promise((ok,no)=>{const r=db.transaction('kv').objectStore('kv').get('state');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -178,22 +190,27 @@ home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==tod
     `<span>${esc(n)} ${t}<small>${t==='A'?'Cloze':'Who / What'}</small></span><small class="nums">${m.due} / ${m.pending}<br>${m.progress}%, ${m.score}<br>${m.total}</small>`,'item deckrow',t+':'+esc(n))})).join('')||'<p class="muted">No decks yet. Tap + to add your first card.</p>'}
   <p class="muted center">Last backup: ${S.lastBackup?new Date(S.lastBackup).toLocaleString():'never'}</p>
   <div class="center">${btn('nav','📊 Stats','link','stats')}</div>`},
-deck(){const{deck,type}=cur,m=summary(S,type,deck),target=S.settings[type].target;
+deck(){const{deck,type}=cur,m=summary(S,type,deck,filt),n=filt.tags.length+(filt.flagged?1:0),
+  tags=[...new Set(S.subjects.filter(s=>deckOf(s)===deck).flatMap(s=>s.tags||[]))].sort((a,b)=>a.localeCompare(b)),target=S.settings[type].target;
   const mins=Math.ceil((S.time?.[`${today()}|${deck}|${type}`]||0)/60);
   const edges=[1,3,7,14].filter(x=>x<target).concat(target),counts=Array(edges.length+1).fill(0);
   for(const d of m.ivls){const i=edges.findIndex(e=>d<e);counts[i<0?edges.length:i]++}
   const bars=[m.pending,...counts],max=Math.max(1,...bars),hue=['#888','#e8251a','#e8661a','#e0a010','#9ab520','#4ca830','#23803f'];
-  return `<div class="top">${btn('nav','↩','icon','home')}<span class="muted">${esc(deck)} ${type}</span>${btn('nav','⚙','icon','settings')}</div>
+  return `<div class="top">${btn('nav','↩','icon','home')}<span class="muted">${esc(deck)} ${type}${n?' · filtered':''}</span>${btn('nav','⚙','icon','settings')}</div>
   <div class="panel" data-a="ask"><h2 class="big">${m.due} card${m.due===1?' is':'s are'} due.</h2>
    <table class="counts"><tr><td>Pending / New</td><td>${m.pending}</td></tr><tr><td>Active - Due</td><td>${m.due}</td></tr><tr><td>Active - Not Due</td><td>${m.notDue}</td></tr><tr><td>Time Studied Today</td><td>${mins} min</td></tr></table>
    <div class="chart"><p>Progress:<br><strong>${m.progress}%</strong></p><div><div class="cols">${bars.map((n,i)=>`<i title="${n}" style="height:${n?Math.max(4,100*n/max):0}%;background:${hue[i]}"></i>`).join('')}</div>
    <div class="axis"><span>pending</span><span>interval</span><span>${target}d+</span></div></div></div>
    <p class="muted">Tap to study</p></div>
-  <div class="row">${btn('practice','Practice all','link',type)}${btn('nav','Cards','link','subjects')}</div>
-  ${view.ask?`<div class="overlay" data-a="close"><div class="dialog"><p>Which set of cards do you want to study?</p>${btn('mode','Due','wide','due')}${btn('mode','New','wide','new')}</div></div>`:''}`},
+  <div class="row">${btn('practice','Practice all','link',type)}${btn('filter',n?`Filter (${n})`:'Filter','link')}${btn('nav','Cards','link','subjects')}</div>
+  ${view.ask?`<div class="overlay" data-a="close"><div class="dialog"><p>Which set of cards do you want to study?</p>${btn('mode','Due','wide','due')}${btn('mode','New','wide','new')}</div></div>`:''}
+  ${view.filtering?`<div class="overlay" data-a="close"><div class="dialog"><h2>Filter</h2>
+   ${btn('fflag',(filt.flagged?'✓ ':'')+'⚑ Flagged only',filt.flagged?'wide primary':'wide')}
+   <div class="chips">${tags.map(t=>btn('ftag',(filt.tags.includes(t)?'✓ ':'')+esc(t),filt.tags.includes(t)?'chip-btn primary':'chip-btn',esc(t))).join('')||'<p class="muted">No tags yet. Add them from a subject.</p>'}</div>
+   <div class="row">${btn('fclear','Clear')}${btn('close','Done','primary')}</div></div></div>`:''}`},
 subjects(){return head(esc(cur.deck),'deck')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
   <div id="list">${V.list()}</div>${btn('newcard','New Card','primary wide')}${btn('renamedeck','Rename deck','link')}`},
-list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>deckOf(s)===cur.deck).filter(s=>!q||(s.name+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q));
+list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>deckOf(s)===cur.deck).filter(s=>!q||(s.name+' '+(s.tags||[]).join(' ')+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q));
   return found.map(s=>btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)).join('')||'<p class="muted">Nothing here yet.</p>'},
 newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.subjects.map(deckOf))];
   return head('New Card',view.back||'subjects')+`<label>Deck<input id="ndeck" class="field" list="decks" value="${esc(cur.deck)}"></label>
@@ -201,15 +218,18 @@ newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.su
   <label>Subject (Deck B answer)<input id="nsub" class="field" list="subs" value="${esc(from?.name||'')}"></label>
   <datalist id="subs">${S.subjects.map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
   <label>Your 3 sentences<textarea id="ntext" rows="9"></textarea></label>
+  <label>Tags (optional, separate with commas)<input id="ntags" class="field"></label>
   ${btn('savecard','Save card','primary wide')}`},
-subject(){const s=subject(),only=view.card,tools=`<div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>`,
+subject(){const s=subject(),only=view.card,
+  tagrow=`<div class="chips">${(s.tags||[]).map(t=>btn('untag',esc(t)+' ✕','chip-btn',esc(t))).join('')}${btn('tag','+ Tag','link')}</div>`,tools=`<div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>`,
   box=(c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
    ${c.sents.map(x=>`<div class="sent"><p>${x.t.map((k,j)=>`<span class="w s${k.side}${k.who?' who':''}" data-a="mark" data-arg="${x.id}:${j}">${esc(k.p+k.c+k.q)}</span>`).join(' ')}</p>${btn('edit','Edit','link',x.id)}${btn('delsent','Remove','link danger',x.id)}</div>`).join('')}
    ${btn('addsent','+ Sentence','link',c.id)}</div>`;
-  if(only)return head('Edit Card','study')+`<h2>${esc(s.name)} ${btn('rename','Rename','link')}</h2>${tools}
+  if(only)return head('Edit Card','study')+`<h2>${esc(s.name)} ${btn('rename','Rename','link')}</h2>${tagrow}${tools}
    <p class="muted">Tap words to highlight them. Use Edit to change a sentence.</p>
    ${s.cards.map((c,i)=>c.id===only?box(c,i):'').join('')}${btn('nav','Back to studying','primary wide','study')}`;return head(esc(s.name),'subjects')+`
   <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
+  ${tagrow}
   ${tools}
   <p class="muted">Pick a color, then tap words. Tap again to remove. In Deck B the subject is the answer. Use Hide in B for other words that give it away.</p>
   ${s.cards.map(box).join('')}
@@ -235,7 +255,10 @@ stats(){const d=today(),week=addDays(d,-6),decks=statDeck==='all'?['A','B']:[sta
 settings(){const f=font();
   const pick=(d,k,l,opts)=>`<label class="set">${l}<select data-d="${d}" data-k="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(S.settings[d][k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></label>`;
   const num=(d,k,l,min,max,step=1)=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`;
-  return head('Settings',view.back||'home')+`<div class="box"><h2>Card text</h2>
+  const names=view.back==='deck'?[[cur.deck,cur.type]]:[...new Set(S.subjects.map(deckOf))].sort().flatMap(n=>[[n,'A'],[n,'B']]);
+  const clear=`<div class="box"><h2>Clear statistics</h2><p class="muted">Every card in the deck goes back to pending. Cards, highlights, tags and flags are kept.</p>
+   ${names.map(([n,t])=>btn('clear',`Clear ${esc(n)} ${t}`,'wide danger',t+':'+esc(n))).join('')}</div>`;
+  return head('Settings',view.back||'home')+(view.back==='deck'?clear:'')+`<div class="box"><h2>Card text</h2>
    <label class="set">Font size<select id="fsize"><option value="0">Fill the screen</option>${[16,18,20,22,24,28,32].map(n=>`<option value="${n}" ${n===f.px?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set">Font type<select id="fface">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
    <p style="font-family:${faceCss()};font-size:${f.px||22}px">The quick brown fox, <b class="hl">1776</b>.</p></div>`+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>
@@ -246,7 +269,7 @@ settings(){const f=font();
    ${num(d,'wrongF','Wrong Interval Factor',0.1,1,0.1)}${num(d,'correctF','Correct Interval Factor',1,3,0.1)}${num(d,'earlyF','Early Correct Factor',1,10,0.1)}${num(d,'strongF','Strong Interval Factor',1,10,0.1)}<hr>
    ${pick(d,'priority','Due Cards Priority',[['oldest','Oldest Due'],['low','Low Interval'],['random','Random']])}${pick(d,'late','Late Review Adjustment',[['yes','Yes'],['no','No']])}
    <label class="set">Postpone Due Until<input type="date" data-d="${d}" data-k="postpone" value="${esc(S.settings[d].postpone)}"></label>
-   <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
+   <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')+(view.back==='deck'?'':clear)},
 study(){const it=ses.q[0];
   if(!it){const more=ses.practice?0:ready().length;
     return head('Done')+`<p>${!ses.count?'Nothing to study right now.':more?'Round complete.':'Session finished.'}</p>${more?btn('round','Next round','primary wide'):''}<div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Done',more?'':'primary','deck')}</div>`}
@@ -274,12 +297,12 @@ function cardStats(it){const x=S.srs[it.key],now=Date.now();
   const next=r=>{const trial={settings:S.settings,srs:x?{[it.key]:{...x}}:{},log:[]};rate(trial,it,r,now);const y=trial.srs[it.key];return y.state==='new'?'new':span(y.ivl)};
   const days=x?.last?Math.floor((now-x.last)/(24*HOUR)):0;
   const was=x?.state==='active'?span(x.ivl)+(days?'/'+days:''):'new';
-  return `<div class="stats"><span>${ses.count+1} of ${ses.count+ses.q.length}</span><span>(${was})&ensp;${next('wrong')}&ensp;${next('good')}&ensp;${next('easy')}</span><span>Streak: ${x?.streak||0}</span></div>`}
-const ready=()=>queue(S,ses.deck,ses.sid,Date.now(),ses.mode,ses.name);
+  return `<div class="stats"><span>${ses.count+1} of ${ses.count+ses.q.length}</span>${btn('flag',S.flags?.[it.key]?'⚑':'⚐',S.flags?.[it.key]?'flag on':'flag',it.key)}<span>(${was})&ensp;${next('wrong')}&ensp;${next('good')}&ensp;${next('easy')}</span><span>Streak: ${x?.streak||0}</span></div>`}
+const ready=()=>queue(S,ses.deck,ses.sid,Date.now(),ses.mode,ses.name,ses.filter);
 function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null,sides={};cur.type=type;
-  ses={deck:type,name:cur.deck,sid,mode,hist:[],flipped:false,practice,count:0,shown:Date.now(),
+  ses={deck:type,name:cur.deck,sid,mode,filter:sid?null:{flagged:filt.flagged,tags:[...filt.tags]},hist:[],flipped:false,practice,count:0,shown:Date.now(),
     side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};
-  ses.q=practice?items(S,type,sid,cur.deck):ready().slice(0,S.settings[type].round);go('study')}
+  ses.q=practice?items(S,type,sid,cur.deck,ses.filter):ready().slice(0,S.settings[type].round);go('study')}
 function answer(r){const it=ses.q[0];if(!it||!ses.flipped)return;
   ses.hist.push({q:[...ses.q],key:it.key,srs:S.srs[it.key]?{...S.srs[it.key]}:null,n:S.log.length,practice:ses.practice});
   if(!ses.practice)rate(S,it,r);
@@ -308,10 +331,14 @@ function restore(text){let d;try{d=JSON.parse(text);if(d.v!==1||!Array.isArray(d
 
 const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=>x.id===id);if(i>=0)return{c,i,s:c.sents[i]}}};
 const A={
+  flag:k=>{S.flags||={};if(S.flags[k])delete S.flags[k];else S.flags[k]=true;save();draw()},
   editcard:()=>{const it=ses.q[0],card=it.card||it.sub.cards.find(c=>c.sents.includes(it.s));go('subject',{sid:it.sub.id,card:card.id})},
   nav:a=>a==='study'?resume():go(a,a==='settings'&&view.name==='deck'?{back:'deck'}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
-  opendeck:a=>{const i=a.indexOf(':');cur={type:a.slice(0,i),deck:a.slice(i+1)};go('deck')},
-  ask:()=>{view.ask=true;draw()},close:()=>{view.ask=false;draw()},mode:m=>start(cur.type,false,m),
+  opendeck:a=>{const i=a.indexOf(':');const next={type:a.slice(0,i),deck:a.slice(i+1)};
+    if(next.deck!==cur.deck||next.type!==cur.type)filt={flagged:false,tags:[]};cur=next;go('deck')},
+  ask:()=>{view.ask=true;draw()},close:()=>{view.ask=view.filtering=false;draw()},
+  filter:()=>{view.filtering=true;draw()},fflag:()=>{filt.flagged=!filt.flagged;draw()},fclear:()=>{filt={flagged:false,tags:[]};draw()},
+  ftag:t=>{filt.tags=filt.tags.includes(t)?filt.tags.filter(x=>x!==t):[...filt.tags,t];draw()},mode:m=>start(cur.type,false,m),
   add:()=>go('newcard',{back:'home'}),
   renamedeck:()=>{const n=prompt('Deck name',cur.deck)?.trim();if(!n||n===cur.deck)return;S.subjects.forEach(s=>{if(deckOf(s)===cur.deck)s.deck=n});cur.deck=n;save();draw()},
   move:()=>{const n=prompt('Move this subject to which deck?',deckOf(subject()))?.trim();if(n){subject().deck=n;cur.deck=n;save();draw()}},
@@ -329,10 +356,15 @@ const A={
     if(lines.length!==3)return alert(`I found ${lines.length} sentence(s), not 3. Put each sentence on its own line and save again.`);
     let s=S.subjects.find(x=>deckOf(x)===deckName&&x.name.toLowerCase()===name.toLowerCase());if(!s)S.subjects.push(s={id:uid(),name,deck:deckName,cards:[]});
     cur.deck=deckName;
-    s.cards.push({id:uid(),sents:lines.map(sentence)});save();go('subject',{sid:s.id})},
+    addTags(s,$('#ntags').value);s.cards.push({id:uid(),sents:lines.map(sentence)});save();go('subject',{sid:s.id})},
+  tag:()=>{const t=prompt('Add tags (separate with commas)');if(t?.trim()){addTags(subject(),t);save();draw()}},
+  untag:t=>{const s=subject();s.tags=s.tags.filter(x=>x!==t);filt.tags=filt.tags.filter(x=>x!==t);save();draw()},
   rename:()=>{const n=prompt('Subject name',subject().name);if(n?.trim()){subject().name=n.trim();save();draw()}},
   delsub:()=>{const s=subject();if(!confirm(`Delete "${s.name}" and all its cards?`))return;s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();go('subjects')},
   paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
+  clear:a=>{const i=a.indexOf(':'),t=a.slice(0,i),n=a.slice(i+1);
+    if(!confirm(`Clear all statistics and progress for ${n} ${t}? This cannot be undone. Export a backup first if you might want them back.`))return;
+    clearStats(S,t,n);save();alert(`${n} ${t} has been reset.`);draw()},
   reset:d=>{S.settings[d]={...DEF};save();draw()},
   round:()=>{ses.q=ready().slice(0,S.settings[ses.deck].round);ses.shown=Date.now();ses.hist=[];ses.count=0;ses.flipped=false;draw()},
   flip:()=>{ses.flipped=!ses.flipped;draw()},rate:answer,prev:previous
