@@ -28,7 +28,9 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .field{display:block;width:100%;margin:6px 0 12px}label textarea{display:block}
 .answer{font-size:1.2em;margin-top:0}
 .chip{padding:2px 8px;border-radius:8px}
-#card{flex:1;min-height:0;overflow:auto;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:16px;user-select:none;-webkit-user-select:none}
+.cardbox{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--box);border:1px solid var(--line);border-radius:20px}
+.stats{display:flex;justify-content:space-between;gap:6px;padding:6px 14px 10px;font-size:14px;color:var(--mut);white-space:nowrap}
+#card{flex:1;min-height:0;overflow:auto;padding:16px 16px 0;user-select:none;-webkit-user-select:none}
 .blank{color:var(--acc);font-weight:600}b{font-weight:800}#card b,.hl{color:var(--blue)}
 .study{position:fixed;inset:0;display:flex;flex-direction:column}
 #app.study{padding:env(safe-area-inset-top) 8px calc(env(safe-area-inset-bottom) + 4px)}
@@ -134,6 +136,7 @@ function rate(state,it,r,now=Date.now()){const set=state.settings[it.deck],old=s
   else{const late=(now-x.due)/HOUR;let base=x.ivl;
     if(set.late==='yes'&&late>=24&&late>=x.ivl*0.1)base+=late/2;
     x.ivl=clamp(base*(r==='easy'?set.strongF:x.ivl<=24?set.earlyF:set.correctF));x.due=now+x.ivl*HOUR}
+  if(old&&old.state==='active')x.streak=r==='wrong'?0:(old.streak||0)+1;
   x.last=now;x.side=it.deck==='A'?(r==='wrong'?side:3-side):0;
   state.srs[it.key]=x;state.log.push({day:today(),key:it.key,r,isNew:!old})}
 // share of the target interval reached, averaged over a deck
@@ -251,7 +254,7 @@ study(){const it=ses.q[0];
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
   return `<div class="top">${btn('nav','‹ Quit','link','deck')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span>${ses.hist.length?btn('prev','↩ Previous','link'):'<span></span>'}</div>
-  <div id="card" style="font-family:${faceCss()}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
+  <div class="cardbox"><div id="card" style="font-family:${faceCss()}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>${cardStats(it)}</div>
   <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
 };
 function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
@@ -265,6 +268,13 @@ function fit(){const c=$('#card');if(!c)return;const auto=!font().px;let f=font(
 // after an edit, drop anything that was deleted or can no longer be studied
 function resume(){const keys=new Set(items(S,ses.deck).map(i=>i.key));ses.q=ses.q.filter(i=>keys.has(i.key));
   ses.hist=ses.hist.filter(h=>keys.has(h.key));ses.hist.forEach(h=>h.q=h.q.filter(i=>keys.has(i.key)));ses.shown=Date.now();go('study')}
+const span=h=>h<24?Math.round(h)+'h':String(Math.round(h/24));
+// the line under the card: position, (interval/days since last seen), next interval for wrong, good, easy, and streak
+function cardStats(it){const x=S.srs[it.key],now=Date.now();
+  const next=r=>{const trial={settings:S.settings,srs:x?{[it.key]:{...x}}:{},log:[]};rate(trial,it,r,now);const y=trial.srs[it.key];return y.state==='new'?'new':span(y.ivl)};
+  const days=x?.last?Math.floor((now-x.last)/(24*HOUR)):0;
+  const was=x?.state==='active'?span(x.ivl)+(days?'/'+days:''):'new';
+  return `<div class="stats"><span>${ses.count+1} of ${ses.count+ses.q.length}</span><span>(${was})&ensp;${next('wrong')}&ensp;${next('good')}&ensp;${next('easy')}</span><span>Streak: ${x?.streak||0}</span></div>`}
 const ready=()=>queue(S,ses.deck,ses.sid,Date.now(),ses.mode,ses.name);
 function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null,sides={};cur.type=type;
   ses={deck:type,name:cur.deck,sid,mode,hist:[],flipped:false,practice,count:0,shown:Date.now(),
