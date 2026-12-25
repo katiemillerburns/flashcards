@@ -50,6 +50,8 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .flag{background:none;border:0;padding:0 8px;font-size:22px;line-height:1;color:var(--mut)}.flag.on{color:#e8251a}
 .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:8px 0}.chip-btn{padding:6px 12px;border-radius:20px;font-size:15px}
 .right{display:flex;align-items:center}.right .icon,.top .link{padding:4px 8px}h3{font-size:16px;margin:8px 0}
+.mark{position:fixed;z-index:10;top:calc(env(safe-area-inset-top) + 56px);pointer-events:none;font-size:64px;font-weight:900;line-height:1;letter-spacing:-12px;animation:fade .7s forwards}
+.mark.m-wrong{left:36px;color:#e0453a}.mark.m-good,.mark.m-easy{right:44px;color:#34b34a}@keyframes fade{0%,60%{opacity:1}100%{opacity:0}}
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
@@ -308,12 +310,15 @@ function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null
   ses={deck:type,name:cur.deck,sid,mode,filter:sid?null:{flagged:filt.flagged,tags:[...filt.tags]},hist:[],flipped:false,practice,count:0,shown:Date.now(),
     side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};
   ses.q=practice?items(S,type,sid,cur.deck,ses.filter):ready().slice(0,S.settings[type].round);go('study')}
+// a short mark near the top of the card, outside #app so the redraw doesn't remove it
+function mark(r){document.querySelector('.mark')?.remove();const m=document.createElement('div');
+  m.className='mark m-'+r;m.textContent={wrong:'✕',good:'✓',easy:'✓✓'}[r];document.body.append(m);setTimeout(()=>m.remove(),700)}
 function answer(r){const it=ses.q[0];if(!it)return;
   ses.hist.push({q:[...ses.q],key:it.key,srs:S.srs[it.key]?{...S.srs[it.key]}:null,n:S.log.length,practice:ses.practice});
   if(!ses.practice)rate(S,it,r);
   // a card left open counts for at most a minute
   const t=`${today()}|${ses.name}|${ses.deck}`;S.time||={};S.time[t]=(S.time[t]||0)+Math.min(60,(Date.now()-ses.shown)/1000);ses.shown=Date.now();
-  ses.q.shift();if(r==='wrong'&&ses.practice)ses.q.push(it);ses.count++;ses.flipped=false;save(!ses.practice);draw()}
+  ses.q.shift();if(r==='wrong'&&ses.practice)ses.q.push(it);ses.count++;ses.flipped=false;save(!ses.practice);draw();mark(r)}
 function previous(){const h=ses.hist.pop();if(!h)return;ses.q=h.q;ses.flipped=false;
   if(!h.practice){if(h.srs)S.srs[h.key]=h.srs;else delete S.srs[h.key];S.log.length=h.n;save()}draw()}
 
