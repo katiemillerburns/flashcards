@@ -33,10 +33,12 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
-.set{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.set input{width:90px}
+.set{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.set input{width:90px}.set input[type=date]{width:160px}.set select{flex:none}hr{border:0;border-top:1px solid var(--line)}
 table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid var(--line)}.num{text-align:right;width:56px}
 .bar{width:45%}.bar i{display:block;height:10px;border-radius:5px;background:var(--acc)}</style></head><body><main id="app"></main>
-<script>const DEF={good1:1,easy1:4,goodMult:2.5,easyMult:3.5,maxIvl:180};
+<script>const DEF={becomeNew:'order',maxNew:6,newCorrect:2,round:6,firstCorrect:24,firstStrong:2,minIvl:8,maxDays:365,target:30,maxWrong:7,
+  wrongF:0.5,correctF:1.5,earlyF:2,strongF:2,priority:'oldest',late:'yes',postpone:''};
+const HOUR=36e5;
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>ymd(new Date());
@@ -82,16 +84,43 @@ function items(state,deck,sid){const out=[];for(const sub of state.subjects){if(
     else for(const s of card.sents)if(s.t.some(k=>k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
   return out}
 function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
-function queue(state,deck,sid){const d=today(),all=items(state,deck,sid);
-  const due=all.filter(i=>state.srs[i.key]&&state.srs[i.key].due<=d).sort((a,b)=>state.srs[a.key].due.localeCompare(state.srs[b.key].due));
-  return [...due,...all.filter(i=>!state.srs[i.key])]}
-function rate(state,it,r){const set=state.settings[it.deck],old=state.srs[it.key],d=today();
-  const side=it.deck==='A'?sideFor(state,it):0,prev=old?old.ivl:0;let ivl=0;
-  if(r==='good')ivl=prev?Math.max(prev+1,Math.round(prev*set.goodMult)):set.good1;
-  if(r==='easy')ivl=prev?Math.max(prev+1,Math.round(prev*set.easyMult)):set.easy1;
-  ivl=Math.min(ivl,set.maxIvl);
-  state.srs[it.key]={ivl,due:addDays(d,ivl),side:it.deck==='A'?(r==='wrong'?side:3-side):0};
-  state.log.push({day:d,key:it.key,r,isNew:!old})}
+// bring settings and progress saved by earlier versions up to date
+function migrate(state){const now=Date.now();
+  for(const d of ['A','B'])state.settings[d]={...DEF,...state.settings[d]};
+  for(const k in state.srs){const x=state.srs[k];if(x.state)continue;
+    const due=new Date(x.due+'T00:00:00').getTime(),ivl=(x.ivl||0)*24;
+    state.srs[k]={state:'active',streak:0,ivl:ivl||state.settings[k[0]].minIvl,due:ivl?due:now,last:ivl?due-ivl*HOUR:now,side:x.side,missed:!ivl}}
+  return state}
+function mix(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+// everything ready to study: missed cards, then due cards, then the pool of new cards
+function queue(state,deck,sid,now=Date.now()){const set=state.settings[deck],all=items(state,deck,sid),x=i=>state.srs[i.key];
+  const hold=set.postpone&&today()<set.postpone;
+  let due=hold?[]:all.filter(i=>x(i)?.state==='active'&&x(i).due<=now);
+  if(set.priority==='random')mix(due);else due.sort(set.priority==='low'?(a,b)=>x(a).ivl-x(b).ivl:(a,b)=>x(a).due-x(b).due);
+  due.sort((a,b)=>!!x(b).missed-!!x(a).missed);
+  const learning=all.filter(i=>x(i)?.state==='new');
+  const unseen=all.filter(i=>!x(i));if(set.becomeNew==='random')mix(unseen);
+  return [...due,...learning,...unseen.slice(0,Math.max(0,set.maxNew-learning.length))]}
+// r is 'wrong', 'good' (correct) or 'easy' (strong correct)
+function rate(state,it,r,now=Date.now()){const set=state.settings[it.deck],old=state.srs[it.key];
+  const side=it.deck==='A'?sideFor(state,it):0;
+  const clamp=h=>Math.min(Math.max(h,set.minIvl),set.maxDays*24);
+  const x=old?{...old}:{state:'new',streak:0,ivl:0};
+  if(x.state==='new'){
+    x.streak=r==='wrong'?0:x.streak+1;x.due=now;
+    if(r==='easy'){x.state='active';x.ivl=clamp(set.firstStrong*24)}
+    else if(r==='good'&&x.streak>=set.newCorrect){x.state='active';x.ivl=clamp(set.firstCorrect)}
+    if(x.state==='active')x.due=now+x.ivl*HOUR;
+  }else if(r==='wrong'){x.ivl=clamp(Math.min(x.ivl*set.wrongF,set.maxWrong*24));x.due=now;x.missed=true}
+  else if(x.missed){x.missed=false;x.due=now+x.ivl*HOUR}
+  else{const late=(now-x.due)/HOUR;let base=x.ivl;
+    if(set.late==='yes'&&late>=24&&late>=x.ivl*0.1)base+=late/2;
+    x.ivl=clamp(base*(r==='easy'?set.strongF:x.ivl<=24?set.earlyF:set.correctF));x.due=now+x.ivl*HOUR}
+  x.last=now;x.side=it.deck==='A'?(r==='wrong'?side:3-side):0;
+  state.srs[it.key]=x;state.log.push({day:today(),key:it.key,r,isNew:!old})}
+// share of the target interval reached, averaged over a deck
+function progress(state,deck){const all=items(state,deck),t=state.settings[deck].target*24;
+  return all.length?Math.round(100*all.reduce((n,i)=>{const x=state.srs[i.key];return n+(x?.state==='active'?Math.min(1,x.ivl/t):0)},0)/all.length):0}
 function parseImport(text){const subs=[];let sub=null,card=null;
   for(let line of text.replace(/^\uFEFF/,'').split(/\r\n|\r|\n/)){line=line.trim();
     if(!line){card=null;continue}
@@ -118,7 +147,7 @@ const V={
 home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==today();
   return `<header><h1>Flashcards</h1></header>
   ${need?`<div class="box banner"><b>Back up your cards</b><div class="row">${btn('export','Back up now','primary')}${btn('later','Not today')}</div></div>`:''}
-  ${['A','B'].map(d=>{const n=queue(S,d).length;return `<div class="box"><h2>Deck ${d} <small>${d==='A'?'Cloze, sides 1 & 2':'Who / What'}</small></h2><p>${n} to study today</p><div class="row">${btn('study','Study','primary',d)}${btn('practice','Practice all','',d)}</div></div>`}).join('')}
+  ${['A','B'].map(d=>{const n=queue(S,d).length;return `<div class="box"><h2>Deck ${d} <small>${d==='A'?'Cloze, sides 1 & 2':'Who / What'}</small></h2><p>${n} ready now · ${progress(S,d)}% progress</p><div class="row">${btn('study','Study','primary',d)}${btn('practice','Practice all','',d)}</div></div>`}).join('')}
   <div class="row">${btn('nav','Cards','','subjects')}${btn('nav','Import','','import')}</div>
   <div class="row">${btn('nav','Stats','','stats')}${btn('nav','Settings','','settings')}</div>
   <p class="muted">Last backup: ${S.lastBackup?new Date(S.lastBackup).toLocaleString():'never'}</p>`},
@@ -145,25 +174,35 @@ import(){return head('Import')+`<p>First line is the subject. One sentence per l
   <h2>Backup</h2><div class="row">${btn('export','Export backup')}<label class="file">Restore backup<input type="file" id="restore" accept=".txt,.json,text/plain,application/json"></label></div>`},
 stats(){const d=today(),week=addDays(d,-6),decks=statDeck==='all'?['A','B']:[statDeck];
   const log=S.log.filter(l=>decks.includes(l.key[0]));
-  const its=decks.flatMap(x=>items(S,x)),seen=its.filter(i=>S.srs[i.key]);
+  const its=decks.flatMap(x=>items(S,x)),seen=its.filter(i=>S.srs[i.key]?.state==='active'),day=i=>ymd(new Date(S.srs[i.key].due));
   const pct=log.length?Math.round(100*log.filter(l=>l.r!=='wrong').length/log.length)+'%':'—';
-  const due=[['Overdue',seen.filter(i=>S.srs[i.key].due<d).length],['Today',seen.filter(i=>S.srs[i.key].due===d).length]];
-  for(let n=1;n<=7;n++){const x=addDays(d,n);due.push([new Date(x+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}),seen.filter(i=>S.srs[i.key].due===x).length])}
-  due.push(['Later',seen.filter(i=>S.srs[i.key].due>addDays(d,7)).length],['Not started',its.length-seen.length]);
+  const due=[['Overdue',seen.filter(i=>day(i)<d).length],['Today',seen.filter(i=>day(i)===d).length]];
+  for(let n=1;n<=7;n++){const x=addDays(d,n);due.push([new Date(x+'T12:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}),seen.filter(i=>day(i)===x).length])}
+  due.push(['Later',seen.filter(i=>day(i)>addDays(d,7)).length],['New, still learning',its.filter(i=>S.srs[i.key]?.state==='new').length],['Not started',its.filter(i=>!S.srs[i.key]).length]);
   const max=Math.max(1,...due.map(x=>x[1]));
   const row=(a,b)=>`<tr><td>${a}</td><td class="num">${b}</td></tr>`;
   return head('Stats')+`<div class="row">${[['all','Both'],['A','Deck A'],['B','Deck B']].map(([v,l])=>btn('statdeck',l,statDeck===v?'primary':'',v)).join('')}</div>
   <table>${row('Reviews today',log.filter(l=>l.day===d).length)}${row('Reviews, last 7 days',log.filter(l=>l.day>=week).length)}${row('Reviews, all time',log.length)}
   ${row('New cards today',log.filter(l=>l.isNew&&l.day===d).length)}${row('New cards, last 7 days',log.filter(l=>l.isNew&&l.day>=week).length)}${row('New cards, all time',log.filter(l=>l.isNew).length)}${row('Correct',pct)}</table>
   <h2>Cards by due date</h2><table>${due.map(([a,n])=>`<tr><td>${a}</td><td class="bar"><i style="width:${100*n/max}%"></i></td><td class="num">${n}</td></tr>`).join('')}</table>`},
-settings(){const F=[['good1','First Good interval (days)',1,1],['easy1','First Easy interval (days)',1,1],['goodMult','Good multiplier',1,0.1],['easyMult','Easy multiplier',1,0.1],['maxIvl','Longest interval (days)',1,1]];
-  const f=font();
+settings(){const f=font();
+  const pick=(d,k,l,opts)=>`<label class="set">${l}<select data-d="${d}" data-k="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(S.settings[d][k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></label>`;
+  const num=(d,k,l,min,max,step=1)=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`;
   return head('Settings')+`<div class="box"><h2>Card text</h2>
    <label class="set">Font size<select id="fsize">${[16,18,20,22,24,28,32].map(n=>`<option ${n===f.size?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set">Font type<select id="fface">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
-   <p style="font-family:${faceCss()};font-size:${f.size}px">The quick brown fox, <b class="hl">1776</b>.</p></div>`+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>${F.map(([k,l,min,step])=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`).join('')}${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
+   <p style="font-family:${faceCss()};font-size:${f.size}px">The quick brown fox, <b class="hl">1776</b>.</p></div>`+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>
+   ${pick(d,'becomeNew','Cards Become New',[['order','In Order'],['random','Random']])}${num(d,'maxNew','Max New Cards',1,200)}
+   ${pick(d,'newCorrect','New to Active After',[1,2,3,4,5].map(n=>[n,n+' Correct']))}${num(d,'round','Max Cards in Round',1,200)}<hr>
+   ${num(d,'firstCorrect','First Interval After Correct (hours)',1,200)}${num(d,'firstStrong','First Interval After Strong (days)',1,90)}
+   ${num(d,'minIvl','Minimum Interval (hours)',1,48)}${num(d,'maxDays','Maximum Interval (days)',7,730)}${num(d,'target','Target Interval (days)',1,730)}${num(d,'maxWrong','Max Interval After Wrong (days)',1,31)}<hr>
+   ${num(d,'wrongF','Wrong Interval Factor',0.1,1,0.1)}${num(d,'correctF','Correct Interval Factor',1,3,0.1)}${num(d,'earlyF','Early Correct Factor',1,10,0.1)}${num(d,'strongF','Strong Interval Factor',1,10,0.1)}<hr>
+   ${pick(d,'priority','Due Cards Priority',[['oldest','Oldest Due'],['low','Low Interval'],['random','Random']])}${pick(d,'late','Late Review Adjustment',[['yes','Yes'],['no','No']])}
+   <label class="set">Postpone Due Until<input type="date" data-d="${d}" data-k="postpone" value="${esc(S.settings[d].postpone)}"></label>
+   <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
 study(){const it=ses.q[0];
-  if(!it)return head('Done')+`<p>${ses.count?'Session finished.':'Nothing to study right now.'}</p><div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Home','primary','home')}</div>`;
+  if(!it){const more=ses.practice?0:queue(S,ses.deck,ses.sid).length;
+    return head('Done')+`<p>${!ses.count?'Nothing to study right now.':more?'Round complete.':'Session finished.'}</p>${more?btn('round','Next round','primary wide'):''}<div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Home',more?'':'primary','home')}</div>`}
   const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
@@ -180,12 +219,12 @@ function fit(){const c=$('#card');if(!c)return;let f=font().size;c.style.fontSiz
   c.style.touchAction=c.scrollHeight>c.clientHeight?'pan-y':'none'}
 
 function start(deck,practice){const sid=view.name==='subject'?view.sid:null,sides={};
-  ses={q:practice?items(S,deck,sid):queue(S,deck,sid),hist:[],flipped:false,practice,count:0,
+  ses={deck,sid,q:practice?items(S,deck,sid):queue(S,deck,sid).slice(0,S.settings[deck].round),hist:[],flipped:false,practice,count:0,
     side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};go('study')}
 function answer(r){const it=ses.q[0];if(!it||!ses.flipped)return;
   ses.hist.push({q:[...ses.q],key:it.key,srs:S.srs[it.key]?{...S.srs[it.key]}:null,n:S.log.length,practice:ses.practice});
   if(!ses.practice)rate(S,it,r);
-  ses.q.shift();if(r==='wrong')ses.q.push(it);ses.count++;ses.flipped=false;if(!ses.practice)save();draw()}
+  ses.q.shift();if(r==='wrong'&&ses.practice)ses.q.push(it);ses.count++;ses.flipped=false;if(!ses.practice)save();draw()}
 function previous(){const h=ses.hist.pop();if(!h)return;ses.q=h.q;ses.flipped=false;
   if(!h.practice){if(h.srs)S.srs[h.key]=h.srs;else delete S.srs[h.key];S.log.length=h.n;save()}draw()}
 
@@ -204,7 +243,7 @@ function doImport(text){const subs=parseImport(text);if(!subs.length)return aler
     last=s}
   save();alert(`Added ${added} card(s). Now highlight your words.`);go('subject',{sid:last.id})}
 function restore(text){let d;try{d=JSON.parse(text);if(d.v!==1||!Array.isArray(d.subjects)||!Array.isArray(d.log)||!d.srs||!d.settings?.A||!d.settings?.B)throw 0}catch{return alert('That is not a flashcard backup file.')}
-  if(!confirm('Replace everything on this phone with this backup?'))return;S=d;save(false);go('home')}
+  if(!confirm('Replace everything on this phone with this backup?'))return;S=migrate(d);save(false);go('home')}
 
 const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=>x.id===id);if(i>=0)return{c,i,s:c.sents[i]}}};
 const A={
@@ -227,6 +266,7 @@ const A={
   delsub:()=>{const s=subject();if(!confirm(`Delete "${s.name}" and all its cards?`))return;s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();go('subjects')},
   paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
   reset:d=>{S.settings[d]={...DEF};save();draw()},
+  round:()=>{ses.q=queue(S,ses.deck,ses.sid).slice(0,S.settings[ses.deck].round);ses.hist=[];ses.count=0;ses.flipped=false;draw()},
   flip:()=>{ses.flipped=!ses.flipped;draw()},rate:answer,prev:previous
 };
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
@@ -235,7 +275,9 @@ app.addEventListener('change',async e=>{const t=e.target;
   if(t.id==='fsize'||t.id==='fface'){S.settings.font={...font(),[t.id==='fsize'?'size':'face']:t.id==='fsize'?+t.value:t.value};save();draw();return}
   if(t.id==='file'&&t.files[0])doImport(await t.files[0].text());
   if(t.id==='restore'&&t.files[0])restore(await t.files[0].text());
-  if(t.dataset.k){let v=parseFloat(t.value);const min=+t.min;if(!(v>=min))v=DEF[t.dataset.k];if(t.step==='1')v=Math.round(v);t.value=v;S.settings[t.dataset.d][t.dataset.k]=v;save()}});
+  if(t.dataset.k){const k=t.dataset.k,set=S.settings[t.dataset.d];let v=t.value;
+    if(typeof DEF[k]==='number'){v=parseFloat(v);if(isNaN(v))v=DEF[k];if(t.min)v=Math.min(+t.max,Math.max(+t.min,v));if(t.step==='1')v=Math.round(v);t.value=v}
+    set[k]=v;save()}});
 let down=null;
 app.addEventListener('pointerdown',e=>{down=e.target.closest('#card')?{x:e.clientX,y:e.clientY}:null});
 app.addEventListener('pointercancel',()=>down=null);
@@ -243,7 +285,7 @@ app.addEventListener('pointerup',e=>{if(!down)return;const x=e.clientX-down.x,y=
   if(Math.hypot(x,y)<12)return A.flip();
   if(Math.max(Math.abs(x),Math.abs(y))<60)return;
   if(Math.abs(x)>Math.abs(y))x<0?answer('good'):previous();else answer(y<0?'easy':'wrong')});
-(async()=>{try{db=await openDB();const d=await load();if(d)S=d}catch(e){app.innerHTML='<p>Storage is unavailable. Turn off Private Browsing and reopen.</p>';return}
+(async()=>{try{db=await openDB();const d=await load();if(d)S=migrate(d)}catch(e){app.innerHTML='<p>Storage is unavailable. Turn off Private Browsing and reopen.</p>';return}
   navigator.storage?.persist?.();draw();
   // a new day can arrive while the app sits in the background
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&view.name==='home')draw()})})();
