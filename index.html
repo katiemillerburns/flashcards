@@ -40,7 +40,8 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .center{text-align:center}.icon{background:none;border:0;font-size:28px;padding:6px 12px;color:var(--acc)}
 .bar-top{display:flex;justify-content:space-between;align-items:center}.bar-top h1{margin:8px 0}
 .deckrow{align-items:center;margin:0 0 6px}.deckrow span small{display:block}.nums{text-align:right;line-height:1.35}
-.panel{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;justify-content:center;align-items:center;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:12px;cursor:pointer}
+.panel{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:12px;cursor:pointer}
+.panel>*{flex:none}.panel>:first-child{margin-top:auto}.panel>:last-child{margin-bottom:auto}.counts{font-size:15px}.panel .counts{margin:0 0 14px}.panel h2{margin:4px 0 12px}
 .panel .big{font-size:30px;font-weight:400;display:block;text-align:center}.counts{width:auto;margin:8px 0 24px}.counts td{border:0;padding:3px 8px;text-align:left}.counts td:first-child{text-align:right;color:var(--mut)}
 .chart{display:flex;gap:20px;align-items:center;width:100%;justify-content:center}.chart p{text-align:center}.chart strong{font-size:34px}
 .cols{display:flex;gap:4px;align-items:flex-end;height:130px;width:190px;border-bottom:2px solid var(--fg)}.cols i{flex:1}
@@ -157,7 +158,13 @@ function rate(state,it,r,now=Date.now()){const set=state.settings[it.deck],old=s
     x.ivl=clamp(base*(r==='easy'?set.strongF:x.ivl<=24?set.earlyF:set.correctF));x.due=now+x.ivl*HOUR}
   if(old&&old.state==='active')x.streak=r==='wrong'?0:(old.streak||0)+1;
   x.last=now;x.side=it.deck==='A'?(r==='wrong'?side:3-side):0;
-  state.srs[it.key]=x;state.log.push({day:today(),key:it.key,r,isNew:!old})}
+  const share=y=>y?.state==='active'?Math.min(1,y.ivl/(set.target*24)):0;
+  state.srs[it.key]=x;state.log.push({day:today(),key:it.key,r,isNew:!old,d:share(x)-share(old),up:x.state==='active'&&old?.state!=='active'})}
+// today's reviews for one deck; progress is what today added to the deck's progress figure
+function todayStats(state,deck,name,total){const keys=new Set();
+  for(const sub of state.subjects)if(deckOf(sub)===name)for(const c of sub.cards)(deck==='A'?[c]:c.sents).forEach(x=>keys.add(deck+':'+x.id));
+  const log=state.log.filter(l=>l.day===today()&&keys.has(l.key));
+  return{n:log.length,right:log.filter(l=>l.r!=='wrong').length,up:log.filter(l=>l.up).length,gain:total?100*log.reduce((n,l)=>n+(l.d||0),0)/total:0}}
 // share of the target interval reached, averaged over a deck
 // score counts each active card by how close its interval is to the target
 function summary(state,deck,name,filter,now=Date.now()){const all=items(state,deck,null,name,filter),set=state.settings[deck],t=set.target*24;
@@ -203,9 +210,11 @@ deck(){const{deck,type}=cur,m=summary(S,type,deck,filt),n=filt.tags.length+(filt
   const edges=[1,3,7,14].filter(x=>x<target).concat(target),counts=Array(edges.length+1).fill(0);
   for(const d of m.ivls){const i=edges.findIndex(e=>d<e);counts[i<0?edges.length:i]++}
   const bars=[m.pending,...counts],max=Math.max(1,...bars),hue=['#888','#e8251a','#e8661a','#e0a010','#9ab520','#4ca830','#23803f'];
+  const t=todayStats(S,type,deck,m.total),row=(k,v)=>`<tr><td>${k}</td><td>${v}</td></tr>`;
   return `<div class="top">${btn('nav','↩','icon','home')}<span class="muted">${esc(deck)} ${type}${n?' · filtered':''}</span>${btn('nav','⚙','icon','settings')}</div>
-  <div class="panel" data-a="ask"><h2 class="big">${m.due} card${m.due===1?' is':'s are'} due.</h2>
-   <table class="counts"><tr><td>Pending / New</td><td>${m.pending}</td></tr><tr><td>Active - Due</td><td>${m.due}</td></tr><tr><td>Active - Not Due</td><td>${m.notDue}</td></tr><tr><td>Time Studied Today</td><td>${mins} min</td></tr></table>
+  <div class="panel" data-a="ask"><h2 class="big">${m.due?`${m.due} card${m.due===1?' is':'s are'} due.`:'No cards are due.'}</h2>${view.note?`<p class="muted">${view.note}</p>`:''}
+   <table class="counts"><tr><td>Pending / New</td><td>${m.pending}</td></tr><tr><td>Active - Due</td><td>${m.due}</td></tr><tr><td>Active - Not Due</td><td>${m.notDue}</td></tr></table>
+   <table class="counts"><tr><td></td><td class="muted">Today</td></tr>${row('Time Studied',mins+' min')}${row('Correct %',t.n?`${Math.round(100*t.right/t.n)}% (${t.right} of ${t.n})`:'—')}${row('Progress',(Math.round(t.gain*10)/10||0)+'%')}${row('New to Active',t.up+' card'+(t.up===1?'':'s'))}</table>
    <div class="chart"><p>Progress:<br><strong>${m.progress}%</strong></p><div><div class="cols">${bars.map((n,i)=>`<i title="${n}" style="height:${n?Math.max(4,100*n/max):0}%;background:${hue[i]}"></i>`).join('')}</div>
    <div class="axis"><span>pending</span><span>interval</span><span>${target}d+</span></div></div></div>
    <p class="muted">Tap to study</p></div>
@@ -287,8 +296,6 @@ settings(){
    <label class="set">Postpone Due Until<input type="date" data-d="${d}" data-k="postpone" value="${esc(S.settings[d].postpone)}"></label>
    <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')+clear},
 study(){const it=ses.q[0];
-  if(!it){const more=ses.practice?0:ready().length;
-    return head('Done')+`<p>${!ses.count?'Nothing to study right now.':more?'Round complete.':'Session finished.'}</p>${more?btn('round','Next round','primary wide'):''}<div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Done',more?'':'primary','deck')}</div>`}
   const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
@@ -296,7 +303,8 @@ study(){const it=ses.q[0];
   <div class="cardbox"><div id="card" style="font-family:${faceCss(it.deck)}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>${cardStats(it)}</div>
   <div class="row rate">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
 };
-function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
+function draw(){if(view.name==='study'&&!ses.q.length)view={name:'deck',note:ses.count?'':'Nothing to study right now.'};
+  app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
 addEventListener('resize',()=>{if(view.name==='study')fit()});
 function fit(){const c=$('#card');if(!c)return;const{px}=font(ses.deck),auto=!px;let f=px||14;c.style.fontSize=f+'px';
   if(auto)while(f<40&&c.scrollHeight<=c.clientHeight)c.style.fontSize=++f+'px';
@@ -385,7 +393,6 @@ const A={
     if(!confirm(`Clear all statistics and progress for ${n} ${t}? This cannot be undone. Export a backup first if you might want them back.`))return;
     clearStats(S,t,n);if(ses)ses.hist=[];save();alert(`${n} ${t} has been reset.`);draw()},
   reset:d=>{S.settings[d]={...DEF};save();draw()},
-  round:()=>{ses.q=ready().slice(0,S.settings[ses.deck].round);ses.shown=Date.now();ses.hist=[];ses.count=0;ses.flipped=false;draw()},
   flip:()=>{ses.flipped=!ses.flipped;draw()},rate:answer,prev:previous
 };
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
