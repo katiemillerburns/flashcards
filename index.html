@@ -25,6 +25,8 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .sent{border-top:1px solid var(--line);padding:4px 0}.sent p{line-height:2.2;margin:6px 0}
 .w{padding:5px 2px;border-radius:5px;cursor:pointer}.w.who{box-shadow:inset 0 -5px #23803f}
 .w.s0.who{background:#23803f;color:#fff}.w.s1{background:#1f6fd0;color:#fff}.w.s2{background:#c8620a;color:#fff}
+.field{display:block;width:100%;margin:6px 0 12px}label textarea{display:block}
+.answer{font-size:1.2em;margin-top:0}
 .chip{padding:2px 8px;border-radius:8px}
 #card{height:56vh;height:56dvh;overflow:auto;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:20px;user-select:none;-webkit-user-select:none}
 .blank{color:var(--acc);font-weight:600}b{font-weight:800}
@@ -58,10 +60,16 @@ function render(t,hide,revealed){const out=[];for(let i=0;i<t.length;i++){const 
   out.push(esc(k.p)+(revealed?'<b>'+esc(words)+'</b>':'<span class="blank">“...”</span>')+esc(t[j].q));i=j}
   return out.join(' ')}
 
+// words of a sentence that name the subject, so Deck B doesn't give the answer away
+function named(t,name){const norm=w=>w.toLowerCase().replace(/['’]s$/,'');
+  const want=tokenize(name).map(k=>norm(k.c)).filter(Boolean),set=new Set();
+  if(want.length>1&&['the','a','an'].includes(want[0]))want.shift();
+  for(let i=0;want.length&&i+want.length<=t.length;i++)if(want.every((w,n)=>norm(t[i+n].c)===w))want.forEach((w,n)=>set.add(t[i+n]));
+  return set}
 const hasSide=(card,n)=>card.sents.some(s=>s.t.some(k=>k.side===n&&k.c));
 function items(state,deck,sid){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid)continue;
   for(const card of sub.cards){if(deck==='A'){if(hasSide(card,1)||hasSide(card,2))out.push({key:'A:'+card.id,deck,sub,card})}
-    else for(const s of card.sents)if(s.t.some(k=>k.who&&k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
+    else for(const s of card.sents)if(s.t.some(k=>k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
   return out}
 function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
 function queue(state,deck,sid){const d=today(),set=state.settings[deck];
@@ -105,21 +113,25 @@ home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==tod
   return `<header><h1>Flashcards</h1></header>
   ${need?`<div class="box banner"><b>Back up your cards</b><div class="row">${btn('export','Back up now','primary')}${btn('later','Not today')}</div></div>`:''}
   ${['A','B'].map(d=>{const n=queue(S,d).length;return `<div class="box"><h2>Deck ${d} <small>${d==='A'?'Cloze, sides 1 & 2':'Who / What'}</small></h2><p>${n} to study today</p><div class="row">${btn('study','Study','primary',d)}${btn('practice','Practice all','',d)}</div></div>`}).join('')}
-  <div class="row">${btn('nav','Subjects','','subjects')}${btn('nav','Import','','import')}</div>
+  <div class="row">${btn('nav','Cards','','subjects')}${btn('nav','Import','','import')}</div>
   <div class="row">${btn('nav','Stats','','stats')}${btn('nav','Settings','','settings')}</div>
   <p class="muted">Last backup: ${S.lastBackup?new Date(S.lastBackup).toLocaleString():'never'}</p>`},
-subjects(){return head('Subjects')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
-  <div id="list">${V.list()}</div>${btn('newsub','+ New subject','primary wide')}`},
+subjects(){return head('Cards')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
+  <div id="list">${V.list()}</div>${btn('newcard','New Card','primary wide')}`},
 list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>!q||(s.name+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q));
   return found.map(s=>btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)).join('')||'<p class="muted">Nothing here yet.</p>'},
+newcard(){return head('New Card','subjects')+`<label>Subject (Deck B answer)<input id="nsub" class="field" list="subs" value="${esc(S.subjects.find(s=>s.id===view.from)?.name||'')}"></label>
+  <datalist id="subs">${S.subjects.map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
+  ${[1,2,3].map(n=>`<label>Sentence ${n}<textarea id="n${n}" rows="3"></textarea></label>`).join('')}
+  ${btn('savecard','Save card','primary wide')}`},
 subject(){const s=subject();return head(esc(s.name),'subjects')+`
   <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
-  <div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Who/What']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>
-  <p class="muted">Pick a color, then tap words. Tap again to remove.</p>
+  <div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>
+  <p class="muted">Pick a color, then tap words. Tap again to remove. In Deck B the subject is the answer. Use Hide in B for other words that give it away.</p>
   ${s.cards.map((c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
    ${c.sents.map(x=>`<div class="sent"><p>${x.t.map((k,j)=>`<span class="w s${k.side}${k.who?' who':''}" data-a="mark" data-arg="${x.id}:${j}">${esc(k.p+k.c+k.q)}</span>`).join(' ')}</p>${btn('edit','Edit','link',x.id)}${btn('delsent','Remove','link danger',x.id)}</div>`).join('')}
    ${btn('addsent','+ Sentence','link',c.id)}</div>`).join('')}
-  ${btn('addcard','+ Card','wide')}<div class="row">${btn('rename','Rename')}${btn('delsub','Delete subject','danger')}</div>`},
+  ${btn('newcard','New Card','wide',s.id)}<div class="row">${btn('rename','Rename')}${btn('delsub','Delete subject','danger')}</div>`},
 import(){return head('Import')+`<p>First line is the subject. One sentence per line. Leave a blank line between cards. Start a line with # to begin another subject.</p>
   <label class="file">Choose a .txt file<input type="file" id="file" accept=".txt,text/plain"></label>
   <textarea id="paste" rows="10" placeholder="American Revolution&#10;Sentence one.&#10;Sentence two.&#10;Sentence three.&#10;&#10;Sentence four."></textarea>
@@ -144,10 +156,10 @@ study(){const it=ses.q[0];
   if(!it)return head('Done')+`<p>${ses.count?'Session finished.':'Nothing to study right now.'}</p><div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Home','primary','home')}</div>`;
   const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
   const lines=it.deck==='A'?it.card.sents:[it.s];
-  const hide=side?k=>k.side===side:k=>k.who;
-  return `<header>${btn('nav','‹ Quit','link','home')}<h1>${esc(it.sub.name)}</h1></header>
+  const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
+  return `<header>${btn('nav','‹ Quit','link','home')}<h1>${side?esc(it.sub.name):'Who / What?'}</h1></header>
   <p class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</p>
-  <div id="card">${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
+  <div id="card">${!side&&ses.flipped?`<p class="answer"><b>${esc(it.sub.name)}</b></p>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
   ${ses.flipped?`<div class="row rate">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}</div>`:btn('flip','Tap card to flip','wide')}
   ${ses.hist.length?btn('prev','→ Previous card','link'):''}`}
 };
@@ -194,9 +206,12 @@ const A={
   edit:id=>{const s=findSent(id).s,v=prompt('Edit sentence',s.t.map(k=>k.p+k.c+k.q).join(' '));if(v?.trim()){retext(s,v);save();draw()}},
   delsent:id=>{const{c,i}=findSent(id);if(!confirm('Remove this sentence?'))return;c.sents.splice(i,1);delete S.srs['B:'+id];if(!c.sents.length)subject().cards.splice(subject().cards.indexOf(c),1);save();draw()},
   addsent:id=>{const v=prompt('New sentence');if(v?.trim()){subject().cards.find(c=>c.id===id).sents.push(sentence(v));save();draw()}},
-  addcard:()=>{const v=prompt('First sentence of the new card');if(v?.trim()){subject().cards.push({id:uid(),sents:[sentence(v)]});save();draw()}},
   delcard:id=>{const s=subject(),c=s.cards.find(c=>c.id===id);if(!confirm('Delete this card?'))return;delete S.srs['A:'+id];c.sents.forEach(x=>delete S.srs['B:'+x.id]);s.cards.splice(s.cards.indexOf(c),1);save();draw()},
-  newsub:()=>{const n=prompt('Subject name');if(n?.trim()){const s={id:uid(),name:n.trim(),cards:[]};S.subjects.push(s);save();go('subject',{sid:s.id})}},
+  newcard:id=>go('newcard',{from:id}),
+  savecard:()=>{const name=$('#nsub').value.trim(),lines=[1,2,3].map(n=>$('#n'+n).value.trim());
+    if(!name||lines.some(x=>!x))return alert('Fill in the subject and all 3 sentences.');
+    let s=S.subjects.find(x=>x.name.toLowerCase()===name.toLowerCase());if(!s)S.subjects.push(s={id:uid(),name,cards:[]});
+    s.cards.push({id:uid(),sents:lines.map(sentence)});save();go('subject',{sid:s.id})},
   rename:()=>{const n=prompt('Subject name',subject().name);if(n?.trim()){subject().name=n.trim();save();draw()}},
   delsub:()=>{const s=subject();if(!confirm(`Delete "${s.name}" and all its cards?`))return;s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();go('subjects')},
   paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
