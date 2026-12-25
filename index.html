@@ -331,10 +331,11 @@ app.addEventListener('change',async e=>{const t=e.target;
 let down=null;
 app.addEventListener('pointerdown',e=>{down=e.target.closest('#card')?{x:e.clientX,y:e.clientY}:null});
 app.addEventListener('pointercancel',()=>down=null);
-app.addEventListener('pointerup',e=>{if(!down)return;const x=e.clientX-down.x,y=e.clientY-down.y;down=null;
-  if(Math.hypot(x,y)<12)return A.flip();
-  if(Math.max(Math.abs(x),Math.abs(y))<60)return;
+// act as soon as the finger has moved far enough, without waiting for it to lift
+app.addEventListener('pointermove',e=>{if(!down)return;const x=e.clientX-down.x,y=e.clientY-down.y;
+  if(Math.max(Math.abs(x),Math.abs(y))<28)return;down=null;
   if(Math.abs(x)>Math.abs(y))x<0?answer('good'):previous();else answer(y<0?'easy':'wrong')});
+app.addEventListener('pointerup',e=>{if(!down)return;down=null;A.flip()});
 (async()=>{try{db=await openDB();const d=await load();if(d)S=migrate(d)}catch(e){app.innerHTML='<p>Storage is unavailable. Turn off Private Browsing and reopen.</p>';return}
   navigator.storage?.persist?.();draw();
   // a new day can arrive while the app sits in the background
