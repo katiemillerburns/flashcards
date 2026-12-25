@@ -283,7 +283,7 @@ study(){const it=ses.q[0];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
   return `<div class="top">${btn('nav','‹ Home','link','deck')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span><span class="right">${ses.hist.length?btn('prev','↩','icon'):''}${btn('nav','⚙','icon','settings')}</span></div>
   <div class="cardbox"><div id="card" style="font-family:${faceCss(it.deck)}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>${cardStats(it)}</div>
-  <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
+  <div class="row rate">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
 };
 function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
 addEventListener('resize',()=>{if(view.name==='study')fit()});
@@ -308,7 +308,7 @@ function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null
   ses={deck:type,name:cur.deck,sid,mode,filter:sid?null:{flagged:filt.flagged,tags:[...filt.tags]},hist:[],flipped:false,practice,count:0,shown:Date.now(),
     side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};
   ses.q=practice?items(S,type,sid,cur.deck,ses.filter):ready().slice(0,S.settings[type].round);go('study')}
-function answer(r){const it=ses.q[0];if(!it||!ses.flipped)return;
+function answer(r){const it=ses.q[0];if(!it)return;
   ses.hist.push({q:[...ses.q],key:it.key,srs:S.srs[it.key]?{...S.srs[it.key]}:null,n:S.log.length,practice:ses.practice});
   if(!ses.practice)rate(S,it,r);
   // a card left open counts for at most a minute
