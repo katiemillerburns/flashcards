@@ -212,7 +212,7 @@ study(){const it=ses.q[0];
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
   return `<div class="top">${btn('nav','‹ Quit','link','home')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span>${ses.hist.length?btn('prev','↩ Previous','link'):'<span></span>'}</div>
-  <div id="card" style="font-family:${faceCss()}"><h2 class="title${!side&&ses.flipped?' hl':''}">${side||ses.flipped?esc(it.sub.name):'Who / What?'}</h2>${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
+  <div id="card" style="font-family:${faceCss()}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
   <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}</div>`}
 };
 function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length?'study':'';if(app.className)fit()}
