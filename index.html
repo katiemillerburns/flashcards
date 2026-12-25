@@ -233,8 +233,9 @@ newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.su
   <label>Your 3 sentences<textarea id="ntext" rows="9"></textarea></label>
   <label>Tags (optional, separate with commas)<input id="ntags" class="field"></label>
   ${btn('savecard','Save card','primary wide')}`},
-subject(){const s=subject(),only=view.card,
-  tagrow=`<div class="chips">${(s.tags||[]).map(t=>btn('untag',esc(t)+' ✕','chip-btn',esc(t))).join('')}${btn('tag','+ Tag','link')}</div>`,tools=`<div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>`,
+subject(){const s=subject(),only=view.card,one=S.settings.A.sides==='1';if(one&&tool===2)tool=1;
+  const
+  tagrow=`<div class="chips">${(s.tags||[]).map(t=>btn('untag',esc(t)+' ✕','chip-btn',esc(t))).join('')}${btn('tag','+ Tag','link')}</div>`,tools=`<div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].filter(([n])=>!(one&&n===2)).map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>`,
   box=(c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
    ${c.sents.map(x=>`<div class="sent"><p>${x.t.map((k,j)=>`<span class="w s${k.side}${k.who?' who':''}" data-a="mark" data-arg="${x.id}:${j}">${esc(k.p+k.c+k.q)}</span>`).join(' ')}</p>${btn('edit','Edit','link',x.id)}${btn('delsent','Remove','link danger',x.id)}</div>`).join('')}
    ${btn('addsent','+ Sentence','link',c.id)}</div>`;
