@@ -52,6 +52,7 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .right{display:flex;align-items:center}.right .icon,.top .link{padding:4px 8px}h3{font-size:16px;margin:8px 0}
 .mark{position:fixed;z-index:10;top:calc(env(safe-area-inset-top) + 56px);pointer-events:none;font-size:64px;font-weight:900;line-height:1;letter-spacing:-12px;animation:fade .7s forwards}
 .mark.m-wrong{left:36px;color:#e0453a}.mark.m-good,.mark.m-easy{right:44px;color:#34b34a}@keyframes fade{0%,60%{opacity:1}100%{opacity:0}}
+.pick{display:flex;align-items:center;gap:10px}.pick input{flex:none;width:28px;height:28px;margin:0;padding:0;accent-color:#2f4a7c}.pick .item{flex:1;min-width:0}
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
@@ -59,7 +60,7 @@ select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(-
 table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid var(--line)}.num{text-align:right;width:56px}
 .bar{width:45%}.bar i{display:block;height:10px;border-radius:5px;background:var(--acc)}</style></head><body><main id="app"></main>
 <script>const DEF={becomeNew:'order',maxNew:6,newCorrect:2,round:6,firstCorrect:24,firstStrong:2,minIvl:8,maxDays:365,target:30,maxWrong:7,
-  wrongF:0.5,correctF:1.5,earlyF:2,strongF:2,priority:'oldest',late:'yes',postpone:'',px:0,face:'system'};
+  wrongF:0.5,correctF:1.5,earlyF:2,strongF:2,priority:'oldest',late:'yes',postpone:'',px:0,face:'system',sides:'alt'};
 const HOUR=36e5;
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -113,10 +114,11 @@ function clearStats(state,deck,name){const keys=new Set();
   keys.forEach(k=>delete state.srs[k]);state.log=state.log.filter(l=>!keys.has(l.key));
   for(const k in state.time||{})if(k.endsWith('|'+name+'|'+deck))delete state.time[k]}
 function all(state,deck,sid,name){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid||name&&deckOf(sub)!==name)continue;
+  if(!sid&&!sub.ready)continue; // only checked subjects are studied with the deck
   for(const card of sub.cards){if(deck==='A'){if(hasSide(card,1)||hasSide(card,2))out.push({key:'A:'+card.id,deck,sub,card})}
     else for(const s of card.sents)if(s.t.some(k=>k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
   return out}
-function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
+function sideFor(state,it){const want=state.settings.A.sides==='1'?1:state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
 // bring settings and progress saved by earlier versions up to date
 function migrate(state){const now=Date.now();
   const shared=state.settings.font; // earlier versions had one font for both decks
@@ -196,7 +198,7 @@ home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==tod
   <p class="muted center">Last backup: ${S.lastBackup?new Date(S.lastBackup).toLocaleString():'never'}</p>
   <div class="center">${btn('nav','📊 Stats','link','stats')}</div>`},
 deck(){const{deck,type}=cur,m=summary(S,type,deck,filt),n=filt.tags.length+(filt.flagged?1:0),
-  tags=[...new Set(S.subjects.filter(s=>deckOf(s)===deck).flatMap(s=>s.tags||[]))].sort((a,b)=>a.localeCompare(b)),target=S.settings[type].target;
+  target=S.settings[type].target,none=!S.subjects.some(s=>deckOf(s)===deck&&s.ready);
   const mins=Math.ceil((S.time?.[`${today()}|${deck}|${type}`]||0)/60);
   const edges=[1,3,7,14].filter(x=>x<target).concat(target),counts=Array(edges.length+1).fill(0);
   for(const d of m.ivls){const i=edges.findIndex(e=>d<e);counts[i<0?edges.length:i]++}
@@ -207,16 +209,22 @@ deck(){const{deck,type}=cur,m=summary(S,type,deck,filt),n=filt.tags.length+(filt
    <div class="chart"><p>Progress:<br><strong>${m.progress}%</strong></p><div><div class="cols">${bars.map((n,i)=>`<i title="${n}" style="height:${n?Math.max(4,100*n/max):0}%;background:${hue[i]}"></i>`).join('')}</div>
    <div class="axis"><span>pending</span><span>interval</span><span>${target}d+</span></div></div></div>
    <p class="muted">Tap to study</p></div>
-  <div class="row">${btn('practice','Practice all','link',type)}${btn('filter',n?`Filter (${n})`:'Filter','link')}${btn('nav','Cards','link','subjects')}</div>
-  ${view.ask?`<div class="overlay" data-a="close"><div class="dialog"><p>Which set of cards do you want to study?</p>${btn('mode','Due','wide','due')}${btn('mode','New','wide','new')}</div></div>`:''}
+  <div class="row">${btn('practice','Practice all','link',type)}${btn('nav','Cards','link','subjects')}</div>
+  ${none?'<p class="muted center">No subjects are checked. Tap Cards to choose which to study.</p>':''}
+  ${view.ask?`<div class="overlay" data-a="close"><div class="dialog"><p>Which set of cards do you want to study?</p>${btn('mode','Due','wide','due')}${btn('mode','New','wide','new')}</div></div>`:''}`},
+subjects(){const deck=cur.deck,n=filt.tags.length+(filt.flagged?1:0),
+  tags=[...new Set(S.subjects.filter(s=>deckOf(s)===deck).flatMap(s=>s.tags||[]))].sort((a,b)=>a.localeCompare(b));
+  return head(esc(cur.deck),'deck')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
+  <div class="row">${btn('filter',n?`Filter (${n})`:'Filter','link')}</div>
+  <p class="muted">Checked subjects are studied. Unchecked ones are left out.</p>
+  <div id="list">${V.list()}</div>${btn('newcard','New Card','primary wide')}${btn('renamedeck','Rename deck','link')}
   ${view.filtering?`<div class="overlay" data-a="close"><div class="dialog"><h2>Filter</h2>
    ${btn('fflag',(filt.flagged?'✓ ':'')+'⚑ Flagged only',filt.flagged?'wide primary':'wide')}
    <div class="chips">${tags.map(t=>btn('ftag',(filt.tags.includes(t)?'✓ ':'')+esc(t),filt.tags.includes(t)?'chip-btn primary':'chip-btn',esc(t))).join('')||'<p class="muted">No tags yet. Add them from a subject.</p>'}</div>
    <div class="row">${btn('fclear','Clear')}${btn('close','Done','primary')}</div></div></div>`:''}`},
-subjects(){return head(esc(cur.deck),'deck')+`<input id="search" type="search" placeholder="Search cards" value="${esc(search)}">
-  <div id="list">${V.list()}</div>${btn('newcard','New Card','primary wide')}${btn('renamedeck','Rename deck','link')}`},
-list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>deckOf(s)===cur.deck).filter(s=>!q||(s.name+' '+(s.tags||[]).join(' ')+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q));
-  return found.map(s=>btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)).join('')||'<p class="muted">Nothing here yet.</p>'},
+list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>deckOf(s)===cur.deck).filter(s=>!q||(s.name+' '+(s.tags||[]).join(' ')+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q))
+    .filter(s=>(!filt.tags.length||filt.tags.some(t=>s.tags?.includes(t)))&&(!filt.flagged||s.cards.some(c=>S.flags?.['A:'+c.id]||c.sents.some(x=>S.flags?.['B:'+x.id]))));
+  return found.map(s=>`<div class="pick"><input type="checkbox" data-ready="${s.id}" aria-label="Study ${esc(s.name)}" ${s.ready?'checked':''}>${btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)}</div>`).join('')||'<p class="muted">Nothing here yet.</p>'},
 newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.subjects.map(deckOf))];
   return head('New Card',view.back||'subjects')+`<label>Deck<input id="ndeck" class="field" list="decks" value="${esc(cur.deck)}"></label>
   <datalist id="decks">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
@@ -268,7 +276,7 @@ settings(){
    <label class="set">Font size<select data-d="${d}" data-k="px"><option value="0">Fill the screen</option>${[16,18,20,22,24,28,32].map(n=>`<option value="${n}" ${n===f.px?'selected':''}>${n}</option>`).join('')}</select></label>
    <label class="set">Font type<select data-d="${d}" data-k="face">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
    <p style="font-family:${faceCss(d)};font-size:${f.px||22}px">The quick brown fox, <b class="hl">1776</b>.</p><hr>`};
-  return head('Settings',view.back||'home')+(inDeck?[cur.type]:['A','B']).map(d=>`<div class="box"><h2>Deck ${d}</h2>${text(d)}
+  return head('Settings',view.back||'home')+(inDeck?[cur.type]:['A','B']).map(d=>`<div class="box"><h2>Deck ${d}</h2>${d==='A'?pick(d,'sides','Side to Study',[['alt','Alternate'],['1','Side 1']])+'<hr>':''}${text(d)}
    ${pick(d,'becomeNew','Cards Become New',[['order','In Order'],['random','Random']])}${num(d,'maxNew','Max New Cards',1,200)}
    ${pick(d,'newCorrect','New to Active After',[1,2,3,4,5].map(n=>[n,n+' Correct']))}${num(d,'round','Max Cards in Round',1,200)}<hr>
    ${num(d,'firstCorrect','First Interval After Correct (hours)',1,200)}${num(d,'firstStrong','First Interval After Strong (days)',1,90)}
@@ -296,7 +304,7 @@ function fit(){const c=$('#card');if(!c)return;const{px}=font(ses.deck),auto=!px
   c.style.touchAction=c.scrollHeight>c.clientHeight?'pan-y':'none'}
 
 // after an edit, drop anything that was deleted or can no longer be studied
-function resume(){const keys=new Set(items(S,ses.deck).map(i=>i.key));ses.q=ses.q.filter(i=>keys.has(i.key));
+function resume(){const keys=new Set(items(S,ses.deck,ses.sid).map(i=>i.key));ses.q=ses.q.filter(i=>keys.has(i.key));
   ses.hist=ses.hist.filter(h=>keys.has(h.key));ses.hist.forEach(h=>h.q=h.q.filter(i=>keys.has(i.key)));ses.shown=Date.now();go('study')}
 const span=h=>h<24?Math.round(h)+'h':String(Math.round(h/24));
 // the line under the card: position, (interval/days since last seen), next interval for wrong, good, easy, and streak
@@ -308,7 +316,7 @@ function cardStats(it){const x=S.srs[it.key],now=Date.now();
 const ready=()=>queue(S,ses.deck,ses.sid,Date.now(),ses.mode,ses.name,ses.filter);
 function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null,sides={};cur.type=type;
   ses={deck:type,name:cur.deck,sid,mode,filter:sid?null:{flagged:filt.flagged,tags:[...filt.tags]},hist:[],flipped:false,practice,count:0,shown:Date.now(),
-    side:it=>sides[it.key]||(sides[it.key]=sideFor(S,it))};
+    side:it=>S.settings.A.sides==='1'?sideFor(S,it):sides[it.key]||(sides[it.key]=sideFor(S,it))};
   ses.q=practice?items(S,type,sid,cur.deck,ses.filter):ready().slice(0,S.settings[type].round);go('study')}
 // a short mark near the top of the card, outside #app so the redraw doesn't remove it
 function mark(r){document.querySelector('.mark')?.remove();const m=document.createElement('div');
@@ -345,7 +353,7 @@ const A={
   editcard:()=>{const it=ses.q[0],card=it.card||it.sub.cards.find(c=>c.sents.includes(it.s));go('subject',{sid:it.sub.id,card:card.id})},
   nav:a=>a==='study'?resume():go(a,a==='settings'&&(view.name==='deck'||view.name==='study')?{back:view.name}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
   opendeck:a=>{const i=a.indexOf(':');const next={type:a.slice(0,i),deck:a.slice(i+1)};
-    if(next.deck!==cur.deck||next.type!==cur.type)filt={flagged:false,tags:[]};cur=next;go('deck')},
+    if(next.deck!==cur.deck)filt={flagged:false,tags:[]};cur=next;go('deck')},
   ask:()=>{view.ask=true;draw()},close:()=>{view.ask=view.filtering=false;draw()},
   filter:()=>{view.filtering=true;draw()},fflag:()=>{filt.flagged=!filt.flagged;draw()},fclear:()=>{filt={flagged:false,tags:[]};draw()},
   ftag:t=>{filt.tags=filt.tags.includes(t)?filt.tags.filter(x=>x!==t):[...filt.tags,t];draw()},mode:m=>start(cur.type,false,m),
@@ -382,6 +390,7 @@ const A={
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
 app.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;$('#list').innerHTML=V.list()}});
 app.addEventListener('change',async e=>{const t=e.target;
+  if(t.dataset.ready){S.subjects.find(s=>s.id===t.dataset.ready).ready=t.checked;save()}
   if(t.id==='file'&&t.files[0])doImport(await t.files[0].text());
   if(t.id==='restore'&&t.files[0])restore(await t.files[0].text());
   if(t.dataset.k){const k=t.dataset.k,set=S.settings[t.dataset.d];let v=t.value;
