@@ -145,6 +145,7 @@ const subject=()=>S.subjects.find(s=>s.id===view.sid);
 const head=(title,back='home')=>`<header>${btn('nav','‹ Back','link',back)}<h1>${title}</h1></header>`;
 
 const FACES={system:['Standard','-apple-system,system-ui,sans-serif'],serif:['Serif (Georgia)','Georgia,serif'],palatino:['Palatino','Palatino,"Palatino Linotype",serif'],
+  kefa:['Kefa III','"Kefa III",Kefa,-apple-system,sans-serif'],
   avenir:['Avenir','"Avenir Next",Avenir,sans-serif'],rounded:['Rounded','ui-rounded,"SF Pro Rounded",-apple-system,sans-serif'],type:['Typewriter','"American Typewriter",Courier,serif']};
 const font=()=>{const f=S.settings.font||{};return{px:f.px||0,face:FACES[f.face]?f.face:'system'}};
 const faceCss=()=>esc(FACES[font().face][1]);
