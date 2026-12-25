@@ -33,7 +33,7 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .study{position:fixed;inset:0;display:flex;flex-direction:column}
 #app.study{padding:env(safe-area-inset-top) 8px calc(env(safe-area-inset-bottom) + 4px)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:6px}
-.study .rate{margin:6px 0 0}.study .rate button{padding:9px}.hidden{visibility:hidden}
+.study .rate{margin:6px 0 0}.study .rate{gap:6px}.study .rate button{padding:9px 2px;white-space:nowrap}.hidden{visibility:hidden}
 #card p{margin:.7em 0}
 .center{text-align:center}.icon{background:none;border:0;font-size:28px;padding:6px 12px;color:var(--acc)}
 .bar-top{display:flex;justify-content:space-between;align-items:center}.bar-top h1{margin:8px 0}
@@ -199,13 +199,17 @@ newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.su
   <datalist id="subs">${S.subjects.map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
   <label>Your 3 sentences<textarea id="ntext" rows="9"></textarea></label>
   ${btn('savecard','Save card','primary wide')}`},
-subject(){const s=subject();return head(esc(s.name),'subjects')+`
-  <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
-  <div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>
-  <p class="muted">Pick a color, then tap words. Tap again to remove. In Deck B the subject is the answer. Use Hide in B for other words that give it away.</p>
-  ${s.cards.map((c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
+subject(){const s=subject(),only=view.card,tools=`<div class="tools">${[[1,'Side 1'],[2,'Side 2'],[3,'Hide in B']].map(([n,l])=>btn('tool',l,'t'+n+(tool===n?' on':''),n)).join('')}</div>`,
+  box=(c,i)=>`<div class="box"><h2>Card ${i+1} ${btn('delcard','Delete','link danger',c.id)}</h2>
    ${c.sents.map(x=>`<div class="sent"><p>${x.t.map((k,j)=>`<span class="w s${k.side}${k.who?' who':''}" data-a="mark" data-arg="${x.id}:${j}">${esc(k.p+k.c+k.q)}</span>`).join(' ')}</p>${btn('edit','Edit','link',x.id)}${btn('delsent','Remove','link danger',x.id)}</div>`).join('')}
-   ${btn('addsent','+ Sentence','link',c.id)}</div>`).join('')}
+   ${btn('addsent','+ Sentence','link',c.id)}</div>`;
+  if(only)return head('Edit Card','study')+`<h2>${esc(s.name)} ${btn('rename','Rename','link')}</h2>${tools}
+   <p class="muted">Tap words to highlight them. Use Edit to change a sentence.</p>
+   ${s.cards.map((c,i)=>c.id===only?box(c,i):'').join('')}${btn('nav','Back to studying','primary wide','study')}`;return head(esc(s.name),'subjects')+`
+  <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
+  ${tools}
+  <p class="muted">Pick a color, then tap words. Tap again to remove. In Deck B the subject is the answer. Use Hide in B for other words that give it away.</p>
+  ${s.cards.map(box).join('')}
   ${btn('newcard','New Card','wide',s.id)}<div class="row">${btn('rename','Rename')}${btn('delsub','Delete subject','danger')}</div>${btn('move','Move to another deck','link')}`},
 import(){return head('Import & Backup')+`<label>Import into deck<input id="ideck" class="field" value="${esc(cur.deck)}"></label><p>First line is the subject. One sentence per line. Leave a blank line between cards. Start a line with # to begin another subject.</p>
   <label class="file">Choose a .txt file<input type="file" id="file" accept=".txt,text/plain"></label>
@@ -248,7 +252,7 @@ study(){const it=ses.q[0];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
   return `<div class="top">${btn('nav','‹ Quit','link','deck')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span>${ses.hist.length?btn('prev','↩ Previous','link'):'<span></span>'}</div>
   <div id="card" style="font-family:${faceCss()}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
-  <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}</div>`}
+  <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
 };
 function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
 addEventListener('resize',()=>{if(view.name==='study')fit()});
@@ -258,6 +262,9 @@ function fit(){const c=$('#card');if(!c)return;const auto=!font().px;let f=font(
   // very long cards scroll instead; the buttons still rate them
   c.style.touchAction=c.scrollHeight>c.clientHeight?'pan-y':'none'}
 
+// after an edit, drop anything that was deleted or can no longer be studied
+function resume(){const keys=new Set(items(S,ses.deck).map(i=>i.key));ses.q=ses.q.filter(i=>keys.has(i.key));
+  ses.hist=ses.hist.filter(h=>keys.has(h.key));ses.hist.forEach(h=>h.q=h.q.filter(i=>keys.has(i.key)));ses.shown=Date.now();go('study')}
 const ready=()=>queue(S,ses.deck,ses.sid,Date.now(),ses.mode,ses.name);
 function start(type,practice,mode){const sid=view.name==='subject'?view.sid:null,sides={};cur.type=type;
   ses={deck:type,name:cur.deck,sid,mode,hist:[],flipped:false,practice,count:0,shown:Date.now(),
@@ -291,7 +298,8 @@ function restore(text){let d;try{d=JSON.parse(text);if(d.v!==1||!Array.isArray(d
 
 const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=>x.id===id);if(i>=0)return{c,i,s:c.sents[i]}}};
 const A={
-  nav:a=>go(a,a==='settings'&&view.name==='deck'?{back:'deck'}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
+  editcard:()=>{const it=ses.q[0],card=it.card||it.sub.cards.find(c=>c.sents.includes(it.s));go('subject',{sid:it.sub.id,card:card.id})},
+  nav:a=>a==='study'?resume():go(a,a==='settings'&&view.name==='deck'?{back:'deck'}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
   opendeck:a=>{const i=a.indexOf(':');cur={type:a.slice(0,i),deck:a.slice(i+1)};go('deck')},
   ask:()=>{view.ask=true;draw()},close:()=>{view.ask=false;draw()},mode:m=>start(cur.type,false,m),
   add:()=>go('newcard',{back:'home'}),
