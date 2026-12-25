@@ -49,6 +49,7 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .dialog{background:var(--box);border-radius:16px;padding:16px;width:100%;max-width:320px;text-align:center}
 .flag{background:none;border:0;padding:0 8px;font-size:22px;line-height:1;color:var(--mut)}.flag.on{color:#e8251a}
 .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin:8px 0}.chip-btn{padding:6px 12px;border-radius:20px;font-size:15px}
+.right{display:flex;align-items:center}.right .icon,.top .link{padding:4px 8px}h3{font-size:16px;margin:8px 0}
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
@@ -56,7 +57,7 @@ select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(-
 table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid var(--line)}.num{text-align:right;width:56px}
 .bar{width:45%}.bar i{display:block;height:10px;border-radius:5px;background:var(--acc)}</style></head><body><main id="app"></main>
 <script>const DEF={becomeNew:'order',maxNew:6,newCorrect:2,round:6,firstCorrect:24,firstStrong:2,minIvl:8,maxDays:365,target:30,maxWrong:7,
-  wrongF:0.5,correctF:1.5,earlyF:2,strongF:2,priority:'oldest',late:'yes',postpone:''};
+  wrongF:0.5,correctF:1.5,earlyF:2,strongF:2,priority:'oldest',late:'yes',postpone:'',px:0,face:'system'};
 const HOUR=36e5;
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -116,7 +117,9 @@ function all(state,deck,sid,name){const out=[];for(const sub of state.subjects){
 function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
 // bring settings and progress saved by earlier versions up to date
 function migrate(state){const now=Date.now();
-  for(const d of ['A','B'])state.settings[d]={...DEF,...state.settings[d]};
+  const shared=state.settings.font; // earlier versions had one font for both decks
+  for(const d of ['A','B'])state.settings[d]={...DEF,...state.settings[d],...(shared&&{px:shared.px||0,face:shared.face||'system'})};
+  delete state.settings.font;
   for(const k in state.srs){const x=state.srs[k];if(x.state)continue;
     const due=new Date(x.due+'T00:00:00').getTime(),ivl=(x.ivl||0)*24;
     state.srs[k]={state:'active',streak:0,ivl:ivl||state.settings[k[0]].minIvl,due:ivl?due:now,last:ivl?due-ivl*HOUR:now,side:x.side,missed:!ivl}}
@@ -179,8 +182,8 @@ const head=(title,back='home')=>`<header>${btn('nav','‹ Back','link',back)}<h1
 const FACES={system:['Standard','-apple-system,system-ui,sans-serif'],serif:['Serif (Georgia)','Georgia,serif'],palatino:['Palatino','Palatino,"Palatino Linotype",serif'],
   kefa:['Kefa III','"Kefa III",Kefa,-apple-system,sans-serif'],
   avenir:['Avenir','"Avenir Next",Avenir,sans-serif'],rounded:['Rounded','ui-rounded,"SF Pro Rounded",-apple-system,sans-serif'],type:['Typewriter','"American Typewriter",Courier,serif']};
-const font=()=>{const f=S.settings.font||{};return{px:f.px||0,face:FACES[f.face]?f.face:'system'}};
-const faceCss=()=>esc(FACES[font().face][1]);
+const font=d=>{const f=S.settings[d];return{px:f.px||0,face:FACES[f.face]?f.face:'system'}};
+const faceCss=d=>esc(FACES[font(d).face][1]);
 const V={
 home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==today();
   const names=[...new Set(S.subjects.map(deckOf))].sort((a,b)=>a.localeCompare(b));
@@ -252,16 +255,18 @@ stats(){const d=today(),week=addDays(d,-6),decks=statDeck==='all'?['A','B']:[sta
   <table>${row('Reviews today',log.filter(l=>l.day===d).length)}${row('Reviews, last 7 days',log.filter(l=>l.day>=week).length)}${row('Reviews, all time',log.length)}
   ${row('New cards today',log.filter(l=>l.isNew&&l.day===d).length)}${row('New cards, last 7 days',log.filter(l=>l.isNew&&l.day>=week).length)}${row('New cards, all time',log.filter(l=>l.isNew).length)}${row('Correct',pct)}</table>
   <h2>Cards by due date</h2><table>${due.map(([a,n])=>`<tr><td>${a}</td><td class="bar"><i style="width:${100*n/max}%"></i></td><td class="num">${n}</td></tr>`).join('')}</table>`},
-settings(){const f=font();
+settings(){
   const pick=(d,k,l,opts)=>`<label class="set">${l}<select data-d="${d}" data-k="${k}">${opts.map(([v,t])=>`<option value="${v}" ${String(S.settings[d][k])===String(v)?'selected':''}>${t}</option>`).join('')}</select></label>`;
   const num=(d,k,l,min,max,step=1)=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" max="${max}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`;
-  const names=view.back==='deck'?[[cur.deck,cur.type]]:[...new Set(S.subjects.map(deckOf))].sort().flatMap(n=>[[n,'A'],[n,'B']]);
+  const inDeck=view.back==='deck'||view.back==='study';
+  const names=inDeck?[[cur.deck,cur.type]]:[...new Set(S.subjects.map(deckOf))].sort().flatMap(n=>[[n,'A'],[n,'B']]);
   const clear=`<div class="box"><h2>Clear statistics</h2><p class="muted">Every card in the deck goes back to pending. Cards, highlights, tags and flags are kept.</p>
    ${names.map(([n,t])=>btn('clear',`Clear ${esc(n)} ${t}`,'wide danger',t+':'+esc(n))).join('')}</div>`;
-  return head('Settings',view.back||'home')+(view.back==='deck'?clear:'')+`<div class="box"><h2>Card text</h2>
-   <label class="set">Font size<select id="fsize"><option value="0">Fill the screen</option>${[16,18,20,22,24,28,32].map(n=>`<option value="${n}" ${n===f.px?'selected':''}>${n}</option>`).join('')}</select></label>
-   <label class="set">Font type<select id="fface">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
-   <p style="font-family:${faceCss()};font-size:${f.px||22}px">The quick brown fox, <b class="hl">1776</b>.</p></div>`+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>
+  const text=d=>{const f=font(d);return `<h3>Card text</h3>
+   <label class="set">Font size<select data-d="${d}" data-k="px"><option value="0">Fill the screen</option>${[16,18,20,22,24,28,32].map(n=>`<option value="${n}" ${n===f.px?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label class="set">Font type<select data-d="${d}" data-k="face">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
+   <p style="font-family:${faceCss(d)};font-size:${f.px||22}px">The quick brown fox, <b class="hl">1776</b>.</p><hr>`};
+  return head('Settings',view.back||'home')+(inDeck?[cur.type]:['A','B']).map(d=>`<div class="box"><h2>Deck ${d}</h2>${text(d)}
    ${pick(d,'becomeNew','Cards Become New',[['order','In Order'],['random','Random']])}${num(d,'maxNew','Max New Cards',1,200)}
    ${pick(d,'newCorrect','New to Active After',[1,2,3,4,5].map(n=>[n,n+' Correct']))}${num(d,'round','Max Cards in Round',1,200)}<hr>
    ${num(d,'firstCorrect','First Interval After Correct (hours)',1,200)}${num(d,'firstStrong','First Interval After Strong (days)',1,90)}
@@ -269,20 +274,20 @@ settings(){const f=font();
    ${num(d,'wrongF','Wrong Interval Factor',0.1,1,0.1)}${num(d,'correctF','Correct Interval Factor',1,3,0.1)}${num(d,'earlyF','Early Correct Factor',1,10,0.1)}${num(d,'strongF','Strong Interval Factor',1,10,0.1)}<hr>
    ${pick(d,'priority','Due Cards Priority',[['oldest','Oldest Due'],['low','Low Interval'],['random','Random']])}${pick(d,'late','Late Review Adjustment',[['yes','Yes'],['no','No']])}
    <label class="set">Postpone Due Until<input type="date" data-d="${d}" data-k="postpone" value="${esc(S.settings[d].postpone)}"></label>
-   <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')+(view.back==='deck'?'':clear)},
+   <p class="muted">Leave the date empty for Off.</p>${btn('reset','Reset to defaults','link',d)}</div>`).join('')+clear},
 study(){const it=ses.q[0];
   if(!it){const more=ses.practice?0:ready().length;
     return head('Done')+`<p>${!ses.count?'Nothing to study right now.':more?'Round complete.':'Session finished.'}</p>${more?btn('round','Next round','primary wide'):''}<div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Done',more?'':'primary','deck')}</div>`}
   const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
-  return `<div class="top">${btn('nav','‹ Quit','link','deck')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span>${ses.hist.length?btn('prev','↩ Previous','link'):'<span></span>'}</div>
-  <div class="cardbox"><div id="card" style="font-family:${faceCss()}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>${cardStats(it)}</div>
+  return `<div class="top">${btn('nav','‹ Home','link','deck')}<span class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</span><span class="right">${ses.hist.length?btn('prev','↩','icon'):''}${btn('nav','⚙','icon','settings')}</span></div>
+  <div class="cardbox"><div id="card" style="font-family:${faceCss(it.deck)}">${side||ses.flipped?`<h2 class="title">${esc(it.sub.name)}</h2>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>${cardStats(it)}</div>
   <div class="row rate${ses.flipped?'':' hidden'}">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}${btn('editcard','✎ Edit')}</div>`}
 };
 function draw(){app.innerHTML=V[view.name]();app.className=view.name==='study'&&ses.q.length||view.name==='deck'?'study':'';if(view.name==='study'&&ses.q.length)fit()}
 addEventListener('resize',()=>{if(view.name==='study')fit()});
-function fit(){const c=$('#card');if(!c)return;const auto=!font().px;let f=font().px||14;c.style.fontSize=f+'px';
+function fit(){const c=$('#card');if(!c)return;const{px}=font(ses.deck),auto=!px;let f=px||14;c.style.fontSize=f+'px';
   if(auto)while(f<40&&c.scrollHeight<=c.clientHeight)c.style.fontSize=++f+'px';
   while(c.scrollHeight>c.clientHeight&&f>14)c.style.fontSize=--f+'px';
   // very long cards scroll instead; the buttons still rate them
@@ -333,7 +338,7 @@ const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=
 const A={
   flag:k=>{S.flags||={};if(S.flags[k])delete S.flags[k];else S.flags[k]=true;save();draw()},
   editcard:()=>{const it=ses.q[0],card=it.card||it.sub.cards.find(c=>c.sents.includes(it.s));go('subject',{sid:it.sub.id,card:card.id})},
-  nav:a=>a==='study'?resume():go(a,a==='settings'&&view.name==='deck'?{back:'deck'}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
+  nav:a=>a==='study'?resume():go(a,a==='settings'&&(view.name==='deck'||view.name==='study')?{back:view.name}:{}),open:id=>{cur.deck=deckOf(S.subjects.find(s=>s.id===id));go('subject',{sid:id})},study:d=>start(d,false),practice:d=>start(d,true),
   opendeck:a=>{const i=a.indexOf(':');const next={type:a.slice(0,i),deck:a.slice(i+1)};
     if(next.deck!==cur.deck||next.type!==cur.type)filt={flagged:false,tags:[]};cur=next;go('deck')},
   ask:()=>{view.ask=true;draw()},close:()=>{view.ask=view.filtering=false;draw()},
@@ -364,7 +369,7 @@ const A={
   paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
   clear:a=>{const i=a.indexOf(':'),t=a.slice(0,i),n=a.slice(i+1);
     if(!confirm(`Clear all statistics and progress for ${n} ${t}? This cannot be undone. Export a backup first if you might want them back.`))return;
-    clearStats(S,t,n);save();alert(`${n} ${t} has been reset.`);draw()},
+    clearStats(S,t,n);if(ses)ses.hist=[];save();alert(`${n} ${t} has been reset.`);draw()},
   reset:d=>{S.settings[d]={...DEF};save();draw()},
   round:()=>{ses.q=ready().slice(0,S.settings[ses.deck].round);ses.shown=Date.now();ses.hist=[];ses.count=0;ses.flipped=false;draw()},
   flip:()=>{ses.flipped=!ses.flipped;draw()},rate:answer,prev:previous
@@ -372,12 +377,11 @@ const A={
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
 app.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;$('#list').innerHTML=V.list()}});
 app.addEventListener('change',async e=>{const t=e.target;
-  if(t.id==='fsize'||t.id==='fface'){S.settings.font={...font(),[t.id==='fsize'?'px':'face']:t.id==='fsize'?+t.value:t.value};save();draw();return}
   if(t.id==='file'&&t.files[0])doImport(await t.files[0].text());
   if(t.id==='restore'&&t.files[0])restore(await t.files[0].text());
   if(t.dataset.k){const k=t.dataset.k,set=S.settings[t.dataset.d];let v=t.value;
     if(typeof DEF[k]==='number'){v=parseFloat(v);if(isNaN(v))v=DEF[k];if(t.min)v=Math.min(+t.max,Math.max(+t.min,v));if(t.step==='1')v=Math.round(v);t.value=v}
-    set[k]=v;save()}});
+    set[k]=v;save();if(k==='px'||k==='face')draw()}});
 let down=null;
 app.addEventListener('pointerdown',e=>{down=e.target.closest('#card')?{x:e.clientX,y:e.clientY}:null});
 app.addEventListener('pointercancel',()=>down=null);
