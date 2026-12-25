@@ -66,6 +66,14 @@ function named(t,name){const norm=w=>w.toLowerCase().replace(/['’]s$/,'');
   if(want.length>1&&['the','a','an'].includes(want[0]))want.shift();
   for(let i=0;want.length&&i+want.length<=t.length;i++)if(want.every((w,n)=>norm(t[i+n].c)===w))want.forEach((w,n)=>set.add(t[i+n]));
   return set}
+// one box of text into sentences: line breaks always split; periods after titles and initials don't
+const ABBR=/(?:^|[\s("“])(?:Mr|Mrs|Ms|Dr|Gen|Col|Lt|Sgt|Capt|Gov|Sen|Rep|Pres|Rev|Hon|St|Mt|Ft|Jr|Sr|vs|ca|c|no|[A-Z]|(?:[A-Za-z]\.)+[A-Za-z])\.$/i;
+function splitSentences(text){const out=[];
+  for(const line of text.split(/[\r\n]+/)){let cur='';
+    for(const part of line.trim().split(/(?<=[.!?]["”’')\]]*)\s+(?=["“‘'(\[]?[A-Z0-9])/)){
+      cur=cur?cur+' '+part:part;if(!ABBR.test(cur)){out.push(cur);cur=''}}
+    if(cur)out.push(cur)}
+  return out.map(x=>x.replace(/^([-•*]|\d{1,2}[.)])\s+/,'').trim()).filter(Boolean)}
 const hasSide=(card,n)=>card.sents.some(s=>s.t.some(k=>k.side===n&&k.c));
 function items(state,deck,sid){const out=[];for(const sub of state.subjects){if(sid&&sub.id!==sid)continue;
   for(const card of sub.cards){if(deck==='A'){if(hasSide(card,1)||hasSide(card,2))out.push({key:'A:'+card.id,deck,sub,card})}
@@ -122,7 +130,7 @@ list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>!q||(s.name
   return found.map(s=>btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)).join('')||'<p class="muted">Nothing here yet.</p>'},
 newcard(){return head('New Card','subjects')+`<label>Subject (Deck B answer)<input id="nsub" class="field" list="subs" value="${esc(S.subjects.find(s=>s.id===view.from)?.name||'')}"></label>
   <datalist id="subs">${S.subjects.map(s=>`<option value="${esc(s.name)}">`).join('')}</datalist>
-  ${[1,2,3].map(n=>`<label>Sentence ${n}<textarea id="n${n}" rows="3"></textarea></label>`).join('')}
+  <label>Your 3 sentences<textarea id="ntext" rows="9"></textarea></label>
   ${btn('savecard','Save card','primary wide')}`},
 subject(){const s=subject();return head(esc(s.name),'subjects')+`
   <div class="row">${btn('study','Study A','primary','A')}${btn('study','Study B','primary','B')}</div>
@@ -208,8 +216,9 @@ const A={
   addsent:id=>{const v=prompt('New sentence');if(v?.trim()){subject().cards.find(c=>c.id===id).sents.push(sentence(v));save();draw()}},
   delcard:id=>{const s=subject(),c=s.cards.find(c=>c.id===id);if(!confirm('Delete this card?'))return;delete S.srs['A:'+id];c.sents.forEach(x=>delete S.srs['B:'+x.id]);s.cards.splice(s.cards.indexOf(c),1);save();draw()},
   newcard:id=>go('newcard',{from:id}),
-  savecard:()=>{const name=$('#nsub').value.trim(),lines=[1,2,3].map(n=>$('#n'+n).value.trim());
-    if(!name||lines.some(x=>!x))return alert('Fill in the subject and all 3 sentences.');
+  savecard:()=>{const name=$('#nsub').value.trim(),lines=splitSentences($('#ntext').value);
+    if(!name)return alert('Fill in the subject.');
+    if(lines.length!==3)return alert(`I found ${lines.length} sentence(s), not 3. Put each sentence on its own line and save again.`);
     let s=S.subjects.find(x=>x.name.toLowerCase()===name.toLowerCase());if(!s)S.subjects.push(s={id:uid(),name,cards:[]});
     s.cards.push({id:uid(),sents:lines.map(sentence)});save();go('subject',{sid:s.id})},
   rename:()=>{const n=prompt('Subject name',subject().name);if(n?.trim()){subject().name=n.trim();save();draw()}},
