@@ -5,8 +5,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Flashcards">
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
-<style>:root{--bg:#f6f5f1;--fg:#1c1c1e;--box:#fff;--line:#d8d6cf;--mut:#6b6b70;--acc:#2f4b7c}
-@media(prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f1f1f3;--box:#1e1e21;--line:#36363b;--mut:#a0a0a8;--acc:#8fb0ea}}
+<style>:root{--bg:#f6f5f1;--fg:#1c1c1e;--box:#fff;--line:#d8d6cf;--mut:#6b6b70;--acc:#2f4b7c;--blue:#1565d8}
+@media(prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f1f1f3;--box:#1e1e21;--line:#36363b;--mut:#a0a0a8;--acc:#8fb0ea;--blue:#5aa9ff}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.45 -apple-system,system-ui,sans-serif}
 #app{max-width:600px;margin:auto;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px)}
@@ -28,13 +28,15 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .field{display:block;width:100%;margin:6px 0 12px}label textarea{display:block}
 .answer{font-size:1.2em;margin-top:0}
 .chip{padding:2px 8px;border-radius:8px}
-#card{height:56vh;height:56dvh;overflow:auto;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:20px;user-select:none;-webkit-user-select:none}
-.blank{color:var(--acc);font-weight:600}b{font-weight:800}
+#card{height:64vh;height:64dvh;overflow:auto;background:var(--box);border:1px solid var(--line);border-radius:20px;padding:20px;user-select:none;-webkit-user-select:none}
+.blank{color:var(--acc);font-weight:600}b{font-weight:800}#card b,.hl{color:var(--blue)}
+#card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
+select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
 .set{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.set input{width:90px}
 table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid var(--line)}.num{text-align:right;width:56px}
 .bar{width:45%}.bar i{display:block;height:10px;border-radius:5px;background:var(--acc)}</style></head><body><main id="app"></main>
-<script>const DEF={newPerDay:10,maxReviews:100,good1:1,easy1:4,goodMult:2.5,easyMult:3.5,maxIvl:180};
+<script>const DEF={good1:1,easy1:4,goodMult:2.5,easyMult:3.5,maxIvl:180};
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36);
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>ymd(new Date());
@@ -80,17 +82,9 @@ function items(state,deck,sid){const out=[];for(const sub of state.subjects){if(
     else for(const s of card.sents)if(s.t.some(k=>k.c))out.push({key:'B:'+s.id,deck,sub,s})}}
   return out}
 function sideFor(state,it){const want=state.srs[it.key]?.side||1;return hasSide(it.card,want)?want:3-want}
-function queue(state,deck,sid){const d=today(),set=state.settings[deck];
-  const log=state.log.filter(l=>l.day===d&&l.key[0]===deck);
-  const newDone=new Set(log.filter(l=>l.isNew).map(l=>l.key));
-  const revDone=new Set(log.filter(l=>!newDone.has(l.key)).map(l=>l.key));
-  const all=items(state,deck,sid),seen=all.filter(i=>state.srs[i.key]);
-  // cards marked wrong today always come back, even past the daily limit
-  const again=seen.filter(i=>state.srs[i.key].ivl===0&&(newDone.has(i.key)||revDone.has(i.key)));
-  const due=seen.filter(i=>!again.includes(i)&&state.srs[i.key].due<=d).sort((a,b)=>state.srs[a.key].due.localeCompare(state.srs[b.key].due))
-    .slice(0,Math.max(0,set.maxReviews-revDone.size));
-  const nw=all.filter(i=>!state.srs[i.key]).slice(0,Math.max(0,set.newPerDay-newDone.size));
-  return [...due,...again,...nw]}
+function queue(state,deck,sid){const d=today(),all=items(state,deck,sid);
+  const due=all.filter(i=>state.srs[i.key]&&state.srs[i.key].due<=d).sort((a,b)=>state.srs[a.key].due.localeCompare(state.srs[b.key].due));
+  return [...due,...all.filter(i=>!state.srs[i.key])]}
 function rate(state,it,r){const set=state.settings[it.deck],old=state.srs[it.key],d=today();
   const side=it.deck==='A'?sideFor(state,it):0,prev=old?old.ivl:0;let ivl=0;
   if(r==='good')ivl=prev?Math.max(prev+1,Math.round(prev*set.goodMult)):set.good1;
@@ -116,6 +110,10 @@ const btn=(a,label,cls='',arg='')=>`<button data-a="${a}" data-arg="${arg}" clas
 const subject=()=>S.subjects.find(s=>s.id===view.sid);
 const head=(title,back='home')=>`<header>${btn('nav','‹ Back','link',back)}<h1>${title}</h1></header>`;
 
+const FACES={system:['Standard','-apple-system,system-ui,sans-serif'],serif:['Serif (Georgia)','Georgia,serif'],palatino:['Palatino','Palatino,"Palatino Linotype",serif'],
+  avenir:['Avenir','"Avenir Next",Avenir,sans-serif'],rounded:['Rounded','ui-rounded,"SF Pro Rounded",-apple-system,sans-serif'],type:['Typewriter','"American Typewriter",Courier,serif']};
+const font=()=>{const f=S.settings.font||{};return{size:f.size||22,face:FACES[f.face]?f.face:'system'}};
+const faceCss=()=>esc(FACES[font().face][1]);
 const V={
 home(){const need=S.subjects.length&&S.changedAt>S.lastBackup&&S.bannerDay!==today();
   return `<header><h1>Flashcards</h1></header>
@@ -158,21 +156,25 @@ stats(){const d=today(),week=addDays(d,-6),decks=statDeck==='all'?['A','B']:[sta
   <table>${row('Reviews today',log.filter(l=>l.day===d).length)}${row('Reviews, last 7 days',log.filter(l=>l.day>=week).length)}${row('Reviews, all time',log.length)}
   ${row('New cards today',log.filter(l=>l.isNew&&l.day===d).length)}${row('New cards, last 7 days',log.filter(l=>l.isNew&&l.day>=week).length)}${row('New cards, all time',log.filter(l=>l.isNew).length)}${row('Correct',pct)}</table>
   <h2>Cards by due date</h2><table>${due.map(([a,n])=>`<tr><td>${a}</td><td class="bar"><i style="width:${100*n/max}%"></i></td><td class="num">${n}</td></tr>`).join('')}</table>`},
-settings(){const F=[['newPerDay','New cards per day',0,1],['maxReviews','Maximum reviews per day',0,1],['good1','First Good interval (days)',1,1],['easy1','First Easy interval (days)',1,1],['goodMult','Good multiplier',1,0.1],['easyMult','Easy multiplier',1,0.1],['maxIvl','Longest interval (days)',1,1]];
-  return head('Settings')+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>${F.map(([k,l,min,step])=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`).join('')}${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
+settings(){const F=[['good1','First Good interval (days)',1,1],['easy1','First Easy interval (days)',1,1],['goodMult','Good multiplier',1,0.1],['easyMult','Easy multiplier',1,0.1],['maxIvl','Longest interval (days)',1,1]];
+  const f=font();
+  return head('Settings')+`<div class="box"><h2>Card text</h2>
+   <label class="set">Font size<select id="fsize">${[16,18,20,22,24,28,32].map(n=>`<option ${n===f.size?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label class="set">Font type<select id="fface">${Object.entries(FACES).map(([k,v])=>`<option value="${k}" ${k===f.face?'selected':''}>${v[0]}</option>`).join('')}</select></label>
+   <p style="font-family:${faceCss()};font-size:${f.size}px">The quick brown fox, <b class="hl">1776</b>.</p></div>`+['A','B'].map(d=>`<div class="box"><h2>Deck ${d}</h2>${F.map(([k,l,min,step])=>`<label class="set">${l}<input type="number" inputmode="decimal" min="${min}" step="${step}" data-d="${d}" data-k="${k}" value="${S.settings[d][k]}"></label>`).join('')}${btn('reset','Reset to defaults','link',d)}</div>`).join('')},
 study(){const it=ses.q[0];
   if(!it)return head('Done')+`<p>${ses.count?'Session finished.':'Nothing to study right now.'}</p><div class="row">${ses.hist.length?btn('prev','‹ Previous card'):''}${btn('nav','Home','primary','home')}</div>`;
   const side=it.deck==='A'?(ses.practice?ses.side(it):sideFor(S,it)):0;
   const lines=it.deck==='A'?it.card.sents:[it.s];
   const names=side?null:named(it.s.t,it.sub.name),hide=side?k=>k.side===side:k=>k.who||names.has(k);
-  return `<header>${btn('nav','‹ Quit','link','home')}<h1>${side?esc(it.sub.name):'Who / What?'}</h1></header>
+  return `<header>${btn('nav','‹ Quit','link','home')}</header>
   <p class="muted">Deck ${it.deck}${side?` · <span class="chip t${side}">Side ${side}</span>`:''} · ${ses.q.length} left${ses.practice?' · practice':''}</p>
-  <div id="card">${!side&&ses.flipped?`<p class="answer"><b>${esc(it.sub.name)}</b></p>`:''}${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
+  <div id="card" style="font-family:${faceCss()}"><h2 class="title${!side&&ses.flipped?' hl':''}">${side||ses.flipped?esc(it.sub.name):'Who / What?'}</h2>${lines.map(s=>`<p>${render(s.t,hide,ses.flipped)}</p>`).join('')}</div>
   ${ses.flipped?`<div class="row rate">${btn('rate','↓ Wrong','bad','wrong')}${btn('rate','← Good','primary','good')}${btn('rate','↑ Easy','easy','easy')}</div>`:btn('flip','Tap card to flip','wide')}
   ${ses.hist.length?btn('prev','→ Previous card','link'):''}`}
 };
 function draw(){app.innerHTML=V[view.name]();if(view.name==='study')fit()}
-function fit(){const c=$('#card');if(!c)return;let f=22;c.style.fontSize=f+'px';
+function fit(){const c=$('#card');if(!c)return;let f=font().size;c.style.fontSize=f+'px';
   while(c.scrollHeight>c.clientHeight&&f>14)c.style.fontSize=--f+'px';
   // very long cards scroll instead; the buttons still rate them
   c.style.touchAction=c.scrollHeight>c.clientHeight?'pan-y':'none'}
@@ -230,6 +232,7 @@ const A={
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.arg)});
 app.addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;$('#list').innerHTML=V.list()}});
 app.addEventListener('change',async e=>{const t=e.target;
+  if(t.id==='fsize'||t.id==='fface'){S.settings.font={...font(),[t.id==='fsize'?'size':'face']:t.id==='fsize'?+t.value:t.value};save();draw();return}
   if(t.id==='file'&&t.files[0])doImport(await t.files[0].text());
   if(t.id==='restore'&&t.files[0])restore(await t.files[0].text());
   if(t.dataset.k){let v=parseFloat(t.value);const min=+t.min;if(!(v>=min))v=DEF[t.dataset.k];if(t.step==='1')v=Math.round(v);t.value=v;S.settings[t.dataset.d][t.dataset.k]=v;save()}});
