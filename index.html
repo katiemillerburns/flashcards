@@ -54,6 +54,7 @@ button,.file{font-weight:600;text-align:center;cursor:pointer;touch-action:manip
 .mark{position:fixed;z-index:10;top:calc(env(safe-area-inset-top) + 56px);pointer-events:none;font-size:64px;font-weight:900;line-height:1;letter-spacing:-12px;animation:fade .7s forwards}
 .mark.m-wrong{left:36px;color:#e0453a}.mark.m-good,.mark.m-easy{right:44px;color:#34b34a}@keyframes fade{0%,60%{opacity:1}100%{opacity:0}}
 .pick{display:flex;align-items:center;gap:10px}.pick input{flex:none;width:28px;height:28px;margin:0;padding:0;accent-color:#2f4a7c}.pick .item{flex:1;min-width:0}
+.pick{touch-action:pan-y}.pick .del{display:none;flex:none;align-self:stretch;margin:8px 0;background:#ff3b30;border-color:#ff3b30;color:#fff}.pick.open .del{display:block}
 #card .title{display:block;text-align:center;font-size:1.6em;line-height:1.2;margin:8px 0 18px}
 select{font:inherit;color:var(--fg);background:var(--box);border:1px solid var(--line);border-radius:12px;padding:10px}
 .bad{background:#b3362c;color:#fff}.easy{background:#23803f;color:#fff}
@@ -233,7 +234,7 @@ subjects(){const deck=cur.deck,n=filt.tags.length+(filt.flagged?1:0),
    <div class="row">${btn('fclear','Clear')}${btn('close','Done','primary')}</div></div></div>`:''}`},
 list(){const q=search.toLowerCase();const found=S.subjects.filter(s=>deckOf(s)===cur.deck).filter(s=>!q||(s.name+' '+(s.tags||[]).join(' ')+' '+s.cards.flatMap(c=>c.sents.map(x=>x.t.map(k=>k.p+k.c+k.q).join(' '))).join(' ')).toLowerCase().includes(q))
     .filter(s=>(!filt.tags.length||filt.tags.some(t=>s.tags?.includes(t)))&&(!filt.flagged||s.cards.some(c=>S.flags?.['A:'+c.id]||c.sents.some(x=>S.flags?.['B:'+x.id]))));
-  return found.map(s=>`<div class="pick"><input type="checkbox" data-ready="${s.id}" aria-label="Study ${esc(s.name)}" ${s.ready?'checked':''}>${btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)}</div>`).join('')||'<p class="muted">Nothing here yet.</p>'},
+  return found.map(s=>`<div class="pick"><input type="checkbox" data-ready="${s.id}" aria-label="Study ${esc(s.name)}" ${s.ready?'checked':''}>${btn('open',`${esc(s.name)} <small>${s.cards.length} cards</small>`,'item',s.id)}${btn('delrow','Delete','del',s.id)}</div>`).join('')||'<p class="muted">Nothing here yet.</p>'},
 newcard(){const from=S.subjects.find(s=>s.id===view.from),names=[...new Set(S.subjects.map(deckOf))];
   return head('New Card',view.back||'subjects')+`<label>Deck<input id="ndeck" class="field" list="decks" value="${esc(cur.deck)}"></label>
   <datalist id="decks">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
@@ -357,6 +358,9 @@ function restore(text){let d;try{d=JSON.parse(text);if(d.v!==1||!Array.isArray(d
   if(!confirm('Replace everything on this phone with this backup?'))return;S=migrate(d);save(false);go('home')}
 
 const findSent=id=>{for(const c of subject().cards){const i=c.sents.findIndex(x=>x.id===id);if(i>=0)return{c,i,s:c.sents[i]}}};
+function remove(s){const n=s.cards.length;
+  if(!confirm(`Delete "${s.name}" and its ${n} card${n===1?'':'s'}? This cannot be undone.`))return false;
+  s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();return true}
 const A={
   flag:k=>{S.flags||={};if(S.flags[k])delete S.flags[k];else S.flags[k]=true;save();draw()},
   editcard:()=>{const it=ses.q[0],card=it.card||it.sub.cards.find(c=>c.sents.includes(it.s));go('subject',{sid:it.sub.id,card:card.id})},
@@ -387,7 +391,8 @@ const A={
   tag:()=>{const t=prompt('Add tags (separate with commas)');if(t?.trim()){addTags(subject(),t);save();draw()}},
   untag:t=>{const s=subject();s.tags=s.tags.filter(x=>x!==t);filt.tags=filt.tags.filter(x=>x!==t);save();draw()},
   rename:()=>{const n=prompt('Subject name',subject().name);if(n?.trim()){subject().name=n.trim();save();draw()}},
-  delsub:()=>{const s=subject();if(!confirm(`Delete "${s.name}" and all its cards?`))return;s.cards.forEach(c=>{delete S.srs['A:'+c.id];c.sents.forEach(x=>delete S.srs['B:'+x.id])});S.subjects.splice(S.subjects.indexOf(s),1);save();go('subjects')},
+  delsub:()=>{if(remove(subject()))go('subjects')},
+  delrow:id=>{if(remove(S.subjects.find(s=>s.id===id))){const y=scrollY;draw();scrollTo(0,y)}},
   paste:()=>doImport($('#paste').value),statdeck:v=>{statDeck=v;draw()},
   clear:a=>{const i=a.indexOf(':'),t=a.slice(0,i),n=a.slice(i+1);
     if(!confirm(`Clear all statistics and progress for ${n} ${t}? This cannot be undone. Export a backup first if you might want them back.`))return;
@@ -417,4 +422,15 @@ app.addEventListener('pointerup',e=>{if(!down)return;down=null;A.flip()});
   // a new day can arrive while the app sits in the background
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(view.name==='home'||view.name==='deck'))draw()})})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+
+// swipe a row on the cards screen left to show Delete, right to hide it
+let row=null,swiped=false;
+const closeRows=keep=>document.querySelectorAll('.pick.open').forEach(x=>x!==keep&&x.classList.remove('open'));
+app.addEventListener('pointerdown',e=>{swiped=false;const el=e.target.closest('.pick');closeRows(el);row=el&&{el,x:e.clientX,y:e.clientY}});
+app.addEventListener('pointercancel',()=>row=null);
+app.addEventListener('pointerup',()=>row=null);
+app.addEventListener('pointermove',e=>{if(!row)return;const x=e.clientX-row.x,y=e.clientY-row.y;
+  if(Math.abs(x)<28||Math.abs(x)<Math.abs(y))return;row.el.classList.toggle('open',x<0);row=null;swiped=true});
+// the lift that ends a swipe must not also open the row
+addEventListener('click',e=>{if(swiped&&e.target.closest('.pick')){e.stopPropagation();e.preventDefault()}swiped=false},true);
 </script></body></html>
